@@ -94,14 +94,62 @@ The server provides WebSocket sync, REST API, GraphQL, and the bundled Web UI:
 cargo run -p nyd-server -- serve --port 4000 --db nyd.db
 
 # Run with PostgreSQL
-DATABASE_URL="postgres://nyd:secret@localhost:5432/nyd" cargo run -p nyd-server -- serve --port 4000
+NYD_DB_URL="postgres://nyd:secret@localhost:5432/nyd" cargo run -p nyd-server -- serve --port 4000
 ```
 
-Or using Docker Compose:
+Or use the pre-built container image from GitHub Container Registry (`ghcr.io/matthewwardrop/notyetdone`), which bundles both `nyd-server` and the Web UI so no local build is required.
+
+#### Option A: Standalone Docker (SQLite)
+
 ```bash
+docker run -d \
+  --name nyd-server \
+  --restart unless-stopped \
+  -p 4000:4000 \
+  -v nyd-data:/data \
+  ghcr.io/matthewwardrop/notyetdone:latest
+```
+
+To pin a specific release tag, replace `:latest` with a version tag (e.g. `:0.1.0`), or use `:unstable` to track the latest build from `main`. You can also pass configuration flags via `-e`, for example to disable public registration or point at an external PostgreSQL instance:
+
+```bash
+docker run -d \
+  --name nyd-server \
+  --restart unless-stopped \
+  -p 4000:4000 \
+  -e NYD_DB_URL="postgres://nyd:secret@db-host:5432/nyd" \
+  -e NYD_ALLOW_REGISTRATION=false \
+  ghcr.io/matthewwardrop/notyetdone:latest
+```
+
+#### Option B: Docker Compose (PostgreSQL)
+
+Use the provided [`docker-compose.yml`](docker-compose.yml) and [`.env.example`](.env.example) to run `nyd-server` with PostgreSQL 16:
+
+```bash
+# 1. Copy the example environment file and customize passwords/settings
+cp .env.example .env
+
+# 2. Start the stack (pulls the pre-built image from ghcr.io)
 docker compose up -d
 ```
-Access the web dashboard at `http://localhost:4000` or GraphiQL playground at `http://localhost:4000/graphiql`.
+
+To upgrade to a newer image later:
+```bash
+docker compose pull && docker compose up -d
+```
+
+#### Server Environment Variables
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `NYD_BIND_ADDR` | `0.0.0.0:4000` | Address and port the server listens on |
+| `NYD_DB_URL` | `nyd.db` (`sqlite:///data/nyd.db` in Docker) | Database connection URL (`sqlite:///...`, `postgres://...`, or SQLite file path) |
+| `NYD_SERVE_UI` | `1` | Serve the bundled Web UI (`1`/`true` or `0`/`false`) |
+| `NYD_ENABLE_GRAPHIQL` | `0` | Enable GraphiQL playground at `/graphiql` (`1`/`true` or `0`/`false`) |
+| `NYD_ALLOW_REGISTRATION` | `true` | Allow public account self-registration (`true` or `false`) |
+
+Access the web dashboard at `http://localhost:4000` or (if `NYD_ENABLE_GRAPHIQL=1`) the GraphiQL playground at `http://localhost:4000/graphiql`.
 
 ---
 
