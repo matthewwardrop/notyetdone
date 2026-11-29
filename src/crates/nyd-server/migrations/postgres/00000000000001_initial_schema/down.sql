@@ -1,0 +1,15 @@
+DROP INDEX IF EXISTS idx_entity_foreign_ids_reverse;
+DROP INDEX IF EXISTS idx_entity_foreign_ids_lookup;
+DROP TABLE IF EXISTS entity_foreign_ids;
+DROP TABLE IF EXISTS task_assignees;
+DROP TABLE IF EXISTS task_labels;
+DROP TABLE IF EXISTS task_tags;
+DROP TABLE IF EXISTS task_index;
+DROP TABLE IF EXISTS project_index;
+DROP TABLE IF EXISTS documents;
+DROP TABLE IF EXISTS workspace_labels;
+DROP TABLE IF EXISTS workspace_members;
+DROP TABLE IF EXISTS workspaces;
+DROP TABLE IF EXISTS api_tokens;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS server_config;

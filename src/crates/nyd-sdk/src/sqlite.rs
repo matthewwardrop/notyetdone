@@ -1,0 +1,695 @@
+use nyd_core::{
+    extract_primary_foreign_id, resolve_project_hierarchy, DurationUnit, EntityType,
+    ProjectDocument, ProjectHierarchyNode, TaskDeadline, TaskDocument, TaskDue, TaskDuration,
+};
+use rusqlite::{params, Connection, OptionalExtension};
+use uuid::Uuid;
+
+use crate::error::SdkError;
+use crate::types::{
+    ProjectView, TaskDeadlineView, TaskDueView, TaskDurationView, TaskFilter, TaskView,
+};
+
+pub(crate) fn init_sqlite_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA foreign_keys = ON;
+
+         CREATE TABLE IF NOT EXISTS workspace_sync_state (
+             workspace_id TEXT PRIMARY KEY,
+             last_seen_workspace_seq INTEGER NOT NULL DEFAULT 0
+         );
+
+         CREATE TABLE IF NOT EXISTS local_documents (
+             id TEXT PRIMARY KEY,
+             workspace_id TEXT NOT NULL,
+             entity_type TEXT NOT NULL,
+             automerge_bytes BLOB NOT NULL,
+             dirty INTEGER NOT NULL DEFAULT 1
+         );
+
+         CREATE INDEX IF NOT EXISTS idx_local_docs_ws_dirty
+             ON local_documents(workspace_id, dirty);
+
+         CREATE TABLE IF NOT EXISTS project_index (
+             id TEXT PRIMARY KEY,
+             workspace_id TEXT NOT NULL,
+             raw_parent_id TEXT,
+             effective_parent_id TEXT,
+             has_cycle_conflict INTEGER NOT NULL DEFAULT 0,
+             name TEXT NOT NULL,
+             description TEXT NOT NULL,
+             status TEXT NOT NULL,
+             priority INTEGER,
+             sort_key TEXT NOT NULL,
+             foreign_sync_ids_json TEXT NOT NULL DEFAULT '{}',
+             deleted INTEGER NOT NULL DEFAULT 0
+         );
+
+         CREATE TABLE IF NOT EXISTS project_tags (
+             project_id TEXT NOT NULL,
+             tag_id TEXT NOT NULL,
+             PRIMARY KEY (project_id, tag_id)
+         );
+
+         CREATE TABLE IF NOT EXISTS task_index (
+             id TEXT PRIMARY KEY,
+             workspace_id TEXT NOT NULL,
+             project_id TEXT,
+             section_id TEXT,
+             parent_task_id TEXT,
+             title TEXT NOT NULL,
+             description TEXT NOT NULL,
+             status TEXT NOT NULL,
+             is_completed INTEGER NOT NULL DEFAULT 0,
+             priority INTEGER,
+             sort_key TEXT NOT NULL,
+             day_order INTEGER,
+             is_collapsed INTEGER NOT NULL DEFAULT 0,
+             creator_id TEXT,
+             assignee_id TEXT,
+             assigner_id TEXT,
+             completed_by_id TEXT,
+             start_date TEXT,
+             due_date TEXT,
+             due_json TEXT,
+             deadline_json TEXT,
+             duration_json TEXT,
+             completed_at TEXT,
+             url TEXT,
+             foreign_sync_ids_json TEXT NOT NULL DEFAULT '{}',
+             created_at TEXT NOT NULL DEFAULT '',
+             updated_at TEXT NOT NULL DEFAULT '',
+             deleted INTEGER NOT NULL DEFAULT 0
+         );
+
+         CREATE INDEX IF NOT EXISTS idx_task_project_sort
+             ON task_index(workspace_id, project_id, sort_key, id);
+
+         CREATE TABLE IF NOT EXISTS task_tags (
+             task_id TEXT NOT NULL,
+             tag_id TEXT NOT NULL,
+             PRIMARY KEY (task_id, tag_id)
+         );
+
+         CREATE TABLE IF NOT EXISTS task_labels (
+             task_id TEXT NOT NULL,
+             label TEXT NOT NULL,
+             PRIMARY KEY (task_id, label)
+         );
+
+         CREATE TABLE IF NOT EXISTS task_assignees (
+             task_id TEXT NOT NULL,
+             user_id TEXT NOT NULL,
+             PRIMARY KEY (task_id, user_id)
+         );
+
+         CREATE VIRTUAL TABLE IF NOT EXISTS task_fts USING fts5(
+             task_id UNINDEXED,
+             title,
+             description
+         );
+
+         CREATE TABLE IF NOT EXISTS entity_foreign_ids (
+             workspace_id TEXT NOT NULL,
+             entity_type TEXT NOT NULL,
+             service TEXT NOT NULL,
+             foreign_id TEXT NOT NULL,
+             entity_id TEXT NOT NULL,
+             raw_json TEXT NOT NULL,
+             updated_at TEXT NOT NULL,
+             PRIMARY KEY (workspace_id, entity_type, service, foreign_id)
+         );
+
+         CREATE INDEX IF NOT EXISTS idx_entity_foreign_ids_lookup 
+             ON entity_foreign_ids(workspace_id, entity_type, service, foreign_id);
+
+         CREATE INDEX IF NOT EXISTS idx_entity_foreign_ids_reverse 
+             ON entity_foreign_ids(workspace_id, entity_id);
+
+         DROP TABLE IF EXISTS todoist_import_map;",
+    )
+}
+
+pub(crate) fn save_local_document(
+    conn: &Connection,
+    id: Uuid,
+    workspace_id: Uuid,
+    entity_type: EntityType,
+    bytes: &[u8],
+    dirty: bool,
+) -> Result<(), rusqlite::Error> {
+    conn.execute(
+        "INSERT INTO local_documents (id, workspace_id, entity_type, automerge_bytes, dirty)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET
+             automerge_bytes = excluded.automerge_bytes,
+             dirty = excluded.dirty",
+        params![
+            id.to_string(),
+            workspace_id.to_string(),
+            entity_type.as_str(),
+            bytes,
+            i32::from(dirty)
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn advance_workspace_seq(
+    conn: &Connection,
+    workspace_id: Uuid,
+    seq: u64,
+) -> Result<(), rusqlite::Error> {
+    conn.execute(
+        "INSERT INTO workspace_sync_state (workspace_id, last_seen_workspace_seq)
+         VALUES (?1, ?2)
+         ON CONFLICT(workspace_id) DO UPDATE SET
+             last_seen_workspace_seq = MAX(last_seen_workspace_seq, excluded.last_seen_workspace_seq)",
+        params![workspace_id.to_string(), seq as i64],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn load_local_document_bytes(conn: &Connection, id: Uuid) -> Result<Vec<u8>, SdkError> {
+    conn.query_row(
+        "SELECT automerge_bytes FROM local_documents WHERE id = ?1",
+        params![id.to_string()],
+        |row| row.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| SdkError::NotFound(id.to_string()))
+}
+
+pub(crate) fn reproject_workspace_projects(conn: &Connection, workspace_id: Uuid) -> Result<(), SdkError> {
+    let mut stmt = conn.prepare(
+        "SELECT automerge_bytes FROM local_documents WHERE workspace_id = ?1 AND entity_type = 'Project'",
+    )?;
+    let blobs: Vec<Vec<u8>> = stmt
+        .query_map(params![workspace_id.to_string()], |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut states = Vec::with_capacity(blobs.len());
+    let mut active_nodes: Vec<ProjectHierarchyNode> = Vec::new();
+
+    for b in blobs {
+        let doc = ProjectDocument::from_bytes(&b)?;
+        let st = doc.state()?;
+        if !st.is_deleted() {
+            active_nodes.push(st.to_hierarchy_node());
+        }
+        states.push(st);
+    }
+
+    let resolved_map = resolve_project_hierarchy(&active_nodes);
+
+    for st in states {
+        let (effective_parent_id, has_cycle_conflict) = match resolved_map.get(&st.id) {
+            Some(r) => (r.effective_parent_id, r.has_cycle_conflict),
+            None => (None, false),
+        };
+        let is_deleted = st.is_deleted();
+        let foreign_sync_ids_json =
+            serde_json::to_string(&st.foreign_sync_ids).unwrap_or_else(|_| "{}".to_string());
+        conn.execute(
+            "INSERT INTO project_index (
+                id, workspace_id, raw_parent_id, effective_parent_id, has_cycle_conflict,
+                name, description, status, priority, sort_key, foreign_sync_ids_json, deleted
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(id) DO UPDATE SET
+                raw_parent_id = excluded.raw_parent_id,
+                effective_parent_id = excluded.effective_parent_id,
+                has_cycle_conflict = excluded.has_cycle_conflict,
+                name = excluded.name,
+                description = excluded.description,
+                status = excluded.status,
+                priority = excluded.priority,
+                sort_key = excluded.sort_key,
+                foreign_sync_ids_json = excluded.foreign_sync_ids_json,
+                deleted = excluded.deleted",
+            params![
+                st.id.to_string(),
+                st.workspace_id.to_string(),
+                st.parent_project_id.map(|u| u.to_string()),
+                effective_parent_id.map(|u| u.to_string()),
+                i32::from(has_cycle_conflict),
+                st.name,
+                st.description,
+                st.status.as_str(),
+                st.priority,
+                st.sort_key,
+                foreign_sync_ids_json,
+                i32::from(is_deleted),
+            ],
+        )?;
+
+        let pid = st.id.to_string();
+        let ws_str = st.workspace_id.to_string();
+        conn.execute(
+            "DELETE FROM entity_foreign_ids WHERE workspace_id = ?1 AND entity_id = ?2",
+            params![ws_str, pid],
+        )?;
+        if !is_deleted {
+            let now = chrono::Utc::now().to_rfc3339();
+            for (srv, val) in &st.foreign_sync_ids {
+                if let Some(fid) = extract_primary_foreign_id(val) {
+                    conn.execute(
+                        "INSERT INTO entity_foreign_ids (
+                            workspace_id, entity_type, service, foreign_id, entity_id, raw_json, updated_at
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                         ON CONFLICT(workspace_id, entity_type, service, foreign_id) DO UPDATE SET
+                            entity_id = excluded.entity_id,
+                            raw_json = excluded.raw_json,
+                            updated_at = excluded.updated_at",
+                        params![
+                            ws_str,
+                            "project",
+                            srv,
+                            fid,
+                            pid,
+                            serde_json::to_string(val).unwrap_or_default(),
+                            now,
+                        ],
+                    )?;
+                }
+            }
+        }
+
+        conn.execute(
+            "DELETE FROM project_tags WHERE project_id = ?1",
+            params![st.id.to_string()],
+        )?;
+        for tag_id in &st.tags {
+            conn.execute(
+                "INSERT INTO project_tags (project_id, tag_id) VALUES (?1, ?2)",
+                params![st.id.to_string(), tag_id.to_string()],
+            )?;
+        }
+    }
+
+    Ok(())
+}
+
+pub(crate) fn project_single_task(conn: &Connection, doc: &TaskDocument) -> Result<(), SdkError> {
+    let st = doc.state()?;
+    let due_date = st.due_date().map(|s| s.to_string());
+    let due_json = st
+        .due
+        .as_ref()
+        .map(|d| serde_json::to_string(&due_to_view(d)).unwrap());
+    let deadline_json = st
+        .deadline
+        .as_ref()
+        .map(|dl| serde_json::to_string(&deadline_to_view(dl)).unwrap());
+    let duration_json = st
+        .duration
+        .as_ref()
+        .map(|dur| serde_json::to_string(&duration_to_view(dur)).unwrap());
+    let foreign_sync_ids_json =
+        serde_json::to_string(&st.foreign_sync_ids).unwrap_or_else(|_| "{}".to_string());
+    let is_deleted = st.is_deleted();
+
+    conn.execute(
+        "INSERT INTO task_index (
+            id, workspace_id, project_id, section_id, parent_task_id, title, description,
+            status, is_completed, priority, sort_key, day_order, is_collapsed,
+            creator_id, assignee_id, assigner_id, completed_by_id,
+            start_date, due_date, due_json, deadline_json, duration_json,
+            completed_at, url, foreign_sync_ids_json, created_at, updated_at, deleted
+         ) VALUES (
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+            ?8, ?9, ?10, ?11, ?12, ?13,
+            ?14, ?15, ?16, ?17,
+            ?18, ?19, ?20, ?21, ?22,
+            ?23, ?24, ?25, ?26, ?27, ?28
+         )
+         ON CONFLICT(id) DO UPDATE SET
+            project_id = excluded.project_id,
+            section_id = excluded.section_id,
+            parent_task_id = excluded.parent_task_id,
+            title = excluded.title,
+            description = excluded.description,
+            status = excluded.status,
+            is_completed = excluded.is_completed,
+            priority = excluded.priority,
+            sort_key = excluded.sort_key,
+            day_order = excluded.day_order,
+            is_collapsed = excluded.is_collapsed,
+            creator_id = excluded.creator_id,
+            assignee_id = excluded.assignee_id,
+            assigner_id = excluded.assigner_id,
+            completed_by_id = excluded.completed_by_id,
+            start_date = excluded.start_date,
+            due_date = excluded.due_date,
+            due_json = excluded.due_json,
+            deadline_json = excluded.deadline_json,
+            duration_json = excluded.duration_json,
+            completed_at = excluded.completed_at,
+            url = excluded.url,
+            foreign_sync_ids_json = excluded.foreign_sync_ids_json,
+            created_at = excluded.created_at,
+            updated_at = excluded.updated_at,
+            deleted = excluded.deleted",
+        params![
+            st.id.to_string(),
+            st.workspace_id.to_string(),
+            st.project_id.map(|u| u.to_string()),
+            st.section_id.map(|u| u.to_string()),
+            st.parent_task_id.map(|u| u.to_string()),
+            st.title,
+            st.description,
+            st.status.as_str(),
+            i32::from(st.is_completed),
+            st.priority,
+            st.sort_key,
+            st.day_order,
+            i32::from(st.is_collapsed),
+            st.creator_id.map(|u| u.to_string()),
+            st.assignee_id.map(|u| u.to_string()),
+            st.assigner_id.map(|u| u.to_string()),
+            st.completed_by_id.map(|u| u.to_string()),
+            st.start_date,
+            due_date,
+            due_json,
+            deadline_json,
+            duration_json,
+            st.completed_at,
+            st.url,
+            foreign_sync_ids_json,
+            st.created_at,
+            st.updated_at,
+            i32::from(is_deleted),
+        ],
+    )?;
+
+    conn.execute(
+        "DELETE FROM task_tags WHERE task_id = ?1",
+        params![st.id.to_string()],
+    )?;
+    for tag_id in &st.tags {
+        conn.execute(
+            "INSERT INTO task_tags (task_id, tag_id) VALUES (?1, ?2)",
+            params![st.id.to_string(), tag_id.to_string()],
+        )?;
+    }
+
+    conn.execute(
+        "DELETE FROM task_labels WHERE task_id = ?1",
+        params![st.id.to_string()],
+    )?;
+    for label in &st.labels {
+        conn.execute(
+            "INSERT INTO task_labels (task_id, label) VALUES (?1, ?2)",
+            params![st.id.to_string(), label],
+        )?;
+    }
+
+    conn.execute(
+        "DELETE FROM task_assignees WHERE task_id = ?1",
+        params![st.id.to_string()],
+    )?;
+    for user_id in &st.assignees {
+        conn.execute(
+            "INSERT INTO task_assignees (task_id, user_id) VALUES (?1, ?2)",
+            params![st.id.to_string(), user_id.to_string()],
+        )?;
+    }
+
+    conn.execute(
+        "DELETE FROM task_fts WHERE task_id = ?1",
+        params![st.id.to_string()],
+    )?;
+    if !is_deleted {
+        conn.execute(
+            "INSERT INTO task_fts (task_id, title, description) VALUES (?1, ?2, ?3)",
+            params![st.id.to_string(), st.title, st.description],
+        )?;
+    }
+
+    let tid = st.id.to_string();
+    let ws_str = st.workspace_id.to_string();
+    conn.execute(
+        "DELETE FROM entity_foreign_ids WHERE workspace_id = ?1 AND entity_id = ?2",
+        params![ws_str, tid],
+    )?;
+    if !is_deleted {
+        let now = chrono::Utc::now().to_rfc3339();
+        for (srv, val) in &st.foreign_sync_ids {
+            if let Some(fid) = extract_primary_foreign_id(val) {
+                conn.execute(
+                    "INSERT INTO entity_foreign_ids (
+                        workspace_id, entity_type, service, foreign_id, entity_id, raw_json, updated_at
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                     ON CONFLICT(workspace_id, entity_type, service, foreign_id) DO UPDATE SET
+                        entity_id = excluded.entity_id,
+                        raw_json = excluded.raw_json,
+                        updated_at = excluded.updated_at",
+                    params![
+                        ws_str,
+                        "task",
+                        srv,
+                        fid,
+                        tid,
+                        serde_json::to_string(val).unwrap_or_default(),
+                        now,
+                    ],
+                )?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+pub(crate) fn load_project_view(conn: &Connection, id: Uuid) -> Result<ProjectView, SdkError> {
+    let mut stmt = conn.prepare(
+        "SELECT tag_id FROM project_tags WHERE project_id = ?1 ORDER BY tag_id ASC",
+    )?;
+    let tags: Vec<String> = stmt
+        .query_map(params![id.to_string()], |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    conn.query_row(
+        "SELECT id, workspace_id, raw_parent_id, effective_parent_id, has_cycle_conflict,
+                name, description, status, priority, sort_key, foreign_sync_ids_json, deleted
+         FROM project_index WHERE id = ?1",
+        params![id.to_string()],
+        |row| {
+            let fids_json: String = row.get(10)?;
+            let foreign_sync_ids = serde_json::from_str(&fids_json).unwrap_or_default();
+            Ok(ProjectView {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                raw_parent_id: row.get(2)?,
+                effective_parent_id: row.get(3)?,
+                has_cycle_conflict: row.get::<_, i32>(4)? != 0,
+                name: row.get(5)?,
+                description: row.get(6)?,
+                status: row.get(7)?,
+                priority: row.get(8)?,
+                sort_key: row.get(9)?,
+                tags,
+                foreign_sync_ids,
+                deleted: row.get::<_, i32>(11)? != 0,
+            })
+        },
+    )
+    .optional()?
+    .ok_or_else(|| SdkError::NotFound(id.to_string()))
+}
+
+pub(crate) fn load_task_view(conn: &Connection, id: Uuid) -> Result<TaskView, SdkError> {
+    let mut tag_stmt =
+        conn.prepare("SELECT tag_id FROM task_tags WHERE task_id = ?1 ORDER BY tag_id ASC")?;
+    let tags: Vec<String> = tag_stmt
+        .query_map(params![id.to_string()], |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut label_stmt =
+        conn.prepare("SELECT label FROM task_labels WHERE task_id = ?1 ORDER BY label ASC")?;
+    let labels: Vec<String> = label_stmt
+        .query_map(params![id.to_string()], |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut assign_stmt = conn
+        .prepare("SELECT user_id FROM task_assignees WHERE task_id = ?1 ORDER BY user_id ASC")?;
+    let assignees: Vec<String> = assign_stmt
+        .query_map(params![id.to_string()], |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    conn.query_row(
+        "SELECT id, workspace_id, project_id, section_id, parent_task_id, title, description,
+                status, is_completed, priority, sort_key, day_order, is_collapsed,
+                creator_id, assignee_id, assigner_id, completed_by_id,
+                start_date, due_date, due_json, deadline_json, duration_json,
+                completed_at, url, foreign_sync_ids_json, created_at, updated_at, deleted
+         FROM task_index WHERE id = ?1",
+        params![id.to_string()],
+        |row| {
+            let due_json: Option<String> = row.get(19)?;
+            let deadline_json: Option<String> = row.get(20)?;
+            let duration_json: Option<String> = row.get(21)?;
+            let fids_json: String = row.get(24)?;
+            let foreign_sync_ids = serde_json::from_str(&fids_json).unwrap_or_default();
+
+            Ok(TaskView {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                project_id: row.get(2)?,
+                section_id: row.get(3)?,
+                parent_task_id: row.get(4)?,
+                title: row.get(5)?,
+                description: row.get(6)?,
+                status: row.get(7)?,
+                is_completed: row.get::<_, i32>(8)? != 0,
+                priority: row.get(9)?,
+                sort_key: row.get(10)?,
+                day_order: row.get(11)?,
+                is_collapsed: row.get::<_, i32>(12)? != 0,
+                creator_id: row.get(13)?,
+                assignee_id: row.get(14)?,
+                assigner_id: row.get(15)?,
+                completed_by_id: row.get(16)?,
+                start_date: row.get(17)?,
+                due_date: row.get(18)?,
+                due: due_json.and_then(|s| serde_json::from_str(&s).ok()),
+                deadline: deadline_json.and_then(|s| serde_json::from_str(&s).ok()),
+                duration: duration_json.and_then(|s| serde_json::from_str(&s).ok()),
+                completed_at: row.get(22)?,
+                tags,
+                labels,
+                assignees,
+                foreign_sync_ids,
+                url: row.get(23)?,
+                created_at: row.get(25)?,
+                updated_at: row.get(26)?,
+                deleted: row.get::<_, i32>(27)? != 0,
+            })
+        },
+    )
+    .optional()?
+    .ok_or_else(|| SdkError::NotFound(id.to_string()))
+}
+
+pub(crate) fn due_from_view(v: &TaskDueView) -> TaskDue {
+    TaskDue {
+        date: v.date.clone(),
+        datetime: v.datetime.clone(),
+        timezone: v.timezone.clone(),
+        string: v.string.clone(),
+        lang: v.lang.clone(),
+        is_recurring: v.is_recurring,
+    }
+}
+
+pub(crate) fn due_to_view(d: &TaskDue) -> TaskDueView {
+    TaskDueView {
+        date: d.date.clone(),
+        datetime: d.datetime.clone(),
+        timezone: d.timezone.clone(),
+        string: d.string.clone(),
+        lang: d.lang.clone(),
+        is_recurring: d.is_recurring,
+    }
+}
+
+pub(crate) fn deadline_from_view(v: &TaskDeadlineView) -> TaskDeadline {
+    TaskDeadline {
+        date: v.date.clone(),
+        lang: v.lang.clone(),
+    }
+}
+
+pub(crate) fn deadline_to_view(d: &TaskDeadline) -> TaskDeadlineView {
+    TaskDeadlineView {
+        date: d.date.clone(),
+        lang: d.lang.clone(),
+    }
+}
+
+pub(crate) fn duration_from_view(v: &TaskDurationView) -> TaskDuration {
+    TaskDuration {
+        amount: v.amount,
+        unit: DurationUnit::parse(&v.unit),
+    }
+}
+
+pub(crate) fn duration_to_view(d: &TaskDuration) -> TaskDurationView {
+    TaskDurationView {
+        amount: d.amount,
+        unit: d.unit.as_str().to_string(),
+    }
+}
+
+pub(crate) fn load_task_sort_key(conn: &Connection, id: Uuid) -> Result<String, SdkError> {
+    conn.query_row(
+        "SELECT sort_key FROM task_index WHERE id = ?1",
+        params![id.to_string()],
+        |row| row.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| SdkError::NotFound(id.to_string()))
+}
+
+pub(crate) fn load_filtered_tasks(
+    conn: &Connection,
+    ids: Vec<Uuid>,
+    filter: &TaskFilter,
+) -> Result<Vec<TaskView>, SdkError> {
+    let mut out = Vec::new();
+    for id in ids {
+        let view = load_task_view(conn, id)?;
+        if let Some(status) = &filter.status {
+            if &view.status != status {
+                continue;
+            }
+        }
+        if let Some(tag) = &filter.tag_id {
+            if !view.tags.contains(tag) {
+                continue;
+            }
+        }
+        if let Some(assignee) = &filter.assignee_id {
+            if !view.assignees.contains(assignee) {
+                continue;
+            }
+        }
+        if let Some(due_before) = &filter.due_before {
+            match &view.due_date {
+                Some(d) if d <= due_before => {}
+                _ => continue,
+            }
+        }
+        out.push(view);
+    }
+    Ok(out)
+}
+
+pub(crate) fn parse_uuid(s: &str) -> Result<Uuid, SdkError> {
+    Uuid::parse_str(s).map_err(|e| SdkError::InvalidUuid(format!("{s}: {e}")))
+}
+
+pub(crate) fn parse_opt_uuid(s: Option<&str>) -> Result<Option<Uuid>, SdkError> {
+    match s {
+        Some(v) if !v.is_empty() => Ok(Some(parse_uuid(v)?)),
+        _ => Ok(None),
+    }
+}
+
+pub(crate) fn find_by_foreign_sync_id(
+    conn: &Connection,
+    workspace_id: &str,
+    entity_type: &str,
+    service: &str,
+    foreign_id: &str,
+) -> Result<Option<String>, SdkError> {
+    let eid: Option<String> = conn
+        .query_row(
+            "SELECT entity_id FROM entity_foreign_ids 
+             WHERE workspace_id = ?1 AND entity_type = ?2 AND service = ?3 AND foreign_id = ?4",
+            params![workspace_id, entity_type, service, foreign_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(eid)
+}

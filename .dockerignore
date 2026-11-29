@@ -1,0 +1,8 @@
+target/
+src/web/node_modules/
+src/web/dist/
+.git/
+.direnv/
+*.db
+*.db-wal
+*.db-shm

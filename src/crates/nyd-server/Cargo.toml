@@ -1,0 +1,41 @@
+[package]
+name = "nyd-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+default-run = "nyd-server"
+
+[[bin]]
+name = "nyd-server"
+path = "src/main.rs"
+
+[features]
+default = []
+bundle-ui = ["dep:rust-embed", "dep:mime_guess"]
+ui = ["bundle-ui"]
+
+[dependencies]
+nyd-core = { path = "../nyd-core" }
+automerge.workspace = true
+rusqlite.workspace = true
+diesel.workspace = true
+diesel_migrations.workspace = true
+uuid.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tokio.workspace = true
+axum.workspace = true
+async-graphql.workspace = true
+futures-util.workspace = true
+rust-embed = { workspace = true, optional = true }
+mime_guess = { workspace = true, optional = true }
+reqwest.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+tokio-tungstenite.workspace = true
+nyd-sdk = { path = "../nyd-sdk" }

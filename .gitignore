@@ -1,0 +1,64 @@
+# Rust build artifacts
+/target/
+target/
+**/*.rs.bk
+*.pdb
+*.profraw
+*.profdata
+*.crate
+
+# Node & Frontend dependencies and build caches
+node_modules/
+.npm/
+.vite/
+
+# Python cache & compiled binaries
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.dylib
+*.dll
+*.egg-info/
+.venv/
+env/
+venv/
+
+# SQLite databases & temp files
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.db.corrupt
+*.sqlite
+*.sqlite3
+
+# Direnv & Environment
+.direnv/
+.env
+.env.local
+
+# IDE & Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Build artifacts & distributions
+dist/
+/dist/
+src/web/dist/
+build/
+/build/
+out/
+/out/
+*.tar.gz
+*.tgz
+*.zip
+*.out
+
+# Nix build outputs
+result
+result-*

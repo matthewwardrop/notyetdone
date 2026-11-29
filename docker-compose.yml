@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nyd
+      POSTGRES_USER: nyd
+      POSTGRES_PASSWORD: nyd_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nyd -d nyd"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    environment:
+      DATABASE_URL: postgres://nyd:nyd_password@postgres:5432/nyd
+      NYD_BIND_ADDR: 0.0.0.0:4000
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

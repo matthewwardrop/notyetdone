@@ -1,0 +1,33 @@
+[package]
+name = "nyd-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+default-run = "nyd"
+
+[[bin]]
+name = "nyd"
+path = "src/main.rs"
+
+[dependencies]
+nyd-core = { path = "../nyd-core" }
+nyd-sdk = { path = "../nyd-sdk" }
+nyd-server = { path = "../nyd-server", optional = true }
+clap.workspace = true
+colored.workspace = true
+dirs.workspace = true
+toml.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+thiserror.workspace = true
+
+[features]
+default = []
+server = ["dep:nyd-server"]
+bundle-ui = ["server", "nyd-server/bundle-ui"]

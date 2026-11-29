@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = [
+    "src/crates/nyd-core",
+    "src/crates/nyd-sdk",
+    "src/crates/nyd-server",
+    "src/crates/nyd-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/matthewwardrop/notyetdone"
+
+[workspace.dependencies]
+automerge = "0.5.11"
+uuid = { version = "1.10", features = ["v4", "serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "1.0"
+base64 = "0.22"
+sha2 = "0.10"
+hex = "0.4"
+rusqlite = { version = "0.32", features = ["bundled"] }
+diesel = { version = "2.2", features = ["postgres", "sqlite", "r2d2", "chrono", "uuid", "returning_clauses_for_sqlite_3_35", "64-column-tables"] }
+diesel_migrations = { version = "2.2", features = ["postgres", "sqlite"] }
+uniffi = { version = "0.28", features = ["cli"] }
+tokio = { version = "1.40", features = ["full"] }
+axum = { version = "0.7", features = ["ws", "macros"] }
+async-graphql = { version = "7.0", features = ["dataloader"] }
+tower = { version = "0.5", features = ["util"] }
+futures-util = "0.3"
+tokio-tungstenite = "0.24"
+proptest = "1.5"
+rust-embed = { version = "8.14", features = ["mime-guess"] }
+mime_guess = "2.0"
+clap = { version = "4.5", features = ["derive", "env"] }
+colored = "2.1"
+dirs = "5.0"
+toml = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+[profile.release]
+strip = false
