@@ -3,33 +3,43 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: nyd
-      POSTGRES_USER: nyd
-      POSTGRES_PASSWORD: nyd_password
+      POSTGRES_DB: ${POSTGRES_DB:-nyd}
+      POSTGRES_USER: ${POSTGRES_USER:-nyd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nyd_password}
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nyd -d nyd"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nyd} -d ${POSTGRES_DB:-nyd}"]
       interval: 3s
       timeout: 3s
       retries: 5
       start_period: 3s
 
   server:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ${NYD_IMAGE:-ghcr.io/matthewwardrop/notyetdone:latest}
+    # To build locally from source instead of pulling the pre-built image, run:
+    #   docker compose build
+    # or uncomment the build section below:
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile
     restart: unless-stopped
     ports:
-      - "4000:4000"
+      - "${NYD_PORT:-4000}:4000"
     environment:
-      DATABASE_URL: postgres://nyd:nyd_password@postgres:5432/nyd
-      NYD_BIND_ADDR: 0.0.0.0:4000
+      NYD_DB_URL: ${NYD_DB_URL:-postgres://${POSTGRES_USER:-nyd}:${POSTGRES_PASSWORD:-nyd_password}@postgres:5432/${POSTGRES_DB:-nyd}}
+      NYD_BIND_ADDR: ${NYD_BIND_ADDR:-0.0.0.0:4000}
+      NYD_SERVE_UI: ${NYD_SERVE_UI:-1}
+      NYD_ENABLE_GRAPHIQL: ${NYD_ENABLE_GRAPHIQL:-0}
+      NYD_ALLOW_REGISTRATION: ${NYD_ALLOW_REGISTRATION:-true}
+    volumes:
+      - nyd-data:/data
     depends_on:
       postgres:
         condition: service_healthy
 
 volumes:
   pgdata:
+  nyd-data:

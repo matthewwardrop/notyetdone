@@ -29,7 +29,7 @@ fn print_help() {
 \x1b[1;33mSERVER OPTIONS (for 'nyd serve' or 'nyd'):\x1b[0m
     \x1b[36m--bind <ADDR>\x1b[0m              Bind address (default: 0.0.0.0:4000 or $NYD_BIND_ADDR)
     \x1b[36m--port <PORT>\x1b[0m              Port shortcut (e.g. --port 4000)
-    \x1b[36m--db <PATH_OR_URL>\x1b[0m        Database file or postgres:// URL (default: nyd.db or $DATABASE_URL)
+    \x1b[36m--db <PATH_OR_URL>\x1b[0m        Database file or sqlite:///postgres:// URL (default: nyd.db or $NYD_DB_URL)
     \x1b[36m--no-ui\x1b[0m                    Disable serving the bundled Web UI
     \x1b[36m--enable-graphiql\x1b[0m          Enable GraphiQL playground at /graphiql
     \x1b[36m--disable-registration\x1b[0m     Disable public account self-registration

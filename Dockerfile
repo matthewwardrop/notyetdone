@@ -36,12 +36,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     ca-certificates \
     curl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data
 
 COPY --from=rust-builder /app/target/release/nyd /usr/local/bin/nyd
 COPY --from=rust-builder /app/target/release/nyd-server /usr/local/bin/nyd-server
 
-ENV NYD_BIND_ADDR=0.0.0.0:4000
+ENV NYD_BIND_ADDR=0.0.0.0:4000 \
+    NYD_DB_URL=sqlite:///data/nyd.db \
+    NYD_SERVE_UI=1 \
+    NYD_ENABLE_GRAPHIQL=0 \
+    NYD_ALLOW_REGISTRATION=true
+
+VOLUME ["/data"]
 EXPOSE 4000
 
 HEALTHCHECK --interval=5s --timeout=5s --retries=5 --start-period=5s \

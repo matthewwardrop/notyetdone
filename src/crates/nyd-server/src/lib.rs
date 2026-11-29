@@ -48,10 +48,7 @@ pub fn resolve_db_path(args: &[String]) -> String {
             return rest.to_string();
         }
     }
-    if let Ok(p) = std::env::var("DATABASE_URL") {
-        return p;
-    }
-    if let Ok(p) = std::env::var("NYD_DB_PATH") {
+    if let Ok(p) = std::env::var("NYD_DB_URL") {
         return p;
     }
     if std::path::Path::new("nyd.db").exists() {

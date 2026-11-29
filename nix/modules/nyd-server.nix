@@ -133,7 +133,7 @@ in
 
       environment = {
         NYD_BIND_ADDR = "${cfg.host}:${toString cfg.port}";
-        DATABASE_URL = cfg.databaseUrl;
+        NYD_DB_URL = cfg.databaseUrl;
         NYD_SERVE_UI = if cfg.serveUi then "1" else "0";
         NYD_ENABLE_GRAPHIQL = if cfg.enableGraphiql then "1" else "0";
         NYD_ALLOW_REGISTRATION = if cfg.allowRegistration then "true" else "false";

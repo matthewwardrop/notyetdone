@@ -169,8 +169,9 @@ pub fn open_pool(path_or_url: &str) -> Result<DbPool, ServerError> {
         }
         Ok(DbPool::Postgres(pool))
     } else {
-        let manager = ConnectionManager::<SqliteConnection>::new(path_or_url);
-        let is_mem = path_or_url == ":memory:" || path_or_url.starts_with("file::memory:");
+        let sqlite_path = path_or_url.strip_prefix("sqlite://").unwrap_or(path_or_url);
+        let manager = ConnectionManager::<SqliteConnection>::new(sqlite_path);
+        let is_mem = sqlite_path == ":memory:" || sqlite_path.starts_with("file::memory:");
         let max_size = if is_mem {
             1
         } else {
