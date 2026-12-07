@@ -32,7 +32,7 @@ axum = { version = "0.7", features = ["ws", "macros"] }
 async-graphql = { version = "7.0", features = ["dataloader"] }
 tower = { version = "0.5", features = ["util"] }
 futures-util = "0.3"
-tokio-tungstenite = "0.24"
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 proptest = "1.5"
 rust-embed = { version = "8.14", features = ["mime-guess"] }
 mime_guess = "2.0"

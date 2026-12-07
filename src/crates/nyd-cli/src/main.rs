@@ -54,7 +54,14 @@ async fn run(cli: Cli, config: CliConfig) -> Result<(), Box<dyn std::error::Erro
             return commands::config_cmd::handle_config(cfg.action, config, is_json);
         }
         Command::Auth(auth) => {
-            return commands::auth::handle_auth(auth.action, config, cli.server.as_deref(), is_json).await;
+            return commands::auth::handle_auth(
+                auth.action,
+                config,
+                cli.server.as_deref(),
+                cli.token.as_deref(),
+                is_json,
+            )
+            .await;
         }
         _ => {}
     }

@@ -414,13 +414,17 @@ pub struct AuthEntity {
 pub enum AuthAction {
     /// Log in to remote server and save credentials
     Login {
-        /// Username
-        #[arg(long, short = 'u')]
-        username: String,
+        /// Remote server hostname or URL (defaults to https://)
+        #[arg(value_name = "SERVER")]
+        target: Option<String>,
 
-        /// Password
+        /// Username (optional when authenticating with --token)
+        #[arg(long, short = 'u')]
+        username: Option<String>,
+
+        /// Password (optional when authenticating with --token)
         #[arg(long, short = 'p')]
-        password: String,
+        password: Option<String>,
 
         /// Remote server URL
         #[arg(long)]

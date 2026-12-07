@@ -52,12 +52,21 @@ impl CliConfig {
         Ok(())
     }
 
+    pub fn normalize_server_url(raw: &str) -> String {
+        let trimmed = raw.trim().trim_end_matches('/');
+        if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+            trimmed.to_string()
+        } else {
+            format!("https://{trimmed}")
+        }
+    }
+
     pub fn resolve_server_url(&self, flag: Option<&str>) -> Option<String> {
         flag.map(|s| s.to_string())
             .or_else(|| std::env::var("NYD_SERVER_URL").ok())
             .or_else(|| std::env::var("TASKDB_SERVER_URL").ok())
             .or_else(|| self.server_url.clone())
-            .map(|s| s.trim_end_matches('/').to_string())
+            .map(|s| Self::normalize_server_url(&s))
     }
 
     pub fn resolve_token(&self, flag: Option<&str>) -> Option<String> {

@@ -9,24 +9,53 @@ pub async fn handle_auth(
     action: AuthAction,
     mut config: CliConfig,
     server_flag: Option<&str>,
+    token_flag: Option<&str>,
     is_json: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     match action {
         AuthAction::Login {
+            target,
             username,
             password,
             server,
         } => {
-            let server_url = server
+            let raw_server = target
                 .as_deref()
+                .or(server.as_deref())
                 .or(server_flag)
                 .or(config.server_url.as_deref())
                 .unwrap_or("http://localhost:4000");
+            let server_url = CliConfig::normalize_server_url(raw_server);
 
-            let remote = RemoteClient::new(server_url, None);
-            let resp = remote.login(&username, &password).await?;
+            let remote = RemoteClient::new(&server_url, None);
+            let env_token = std::env::var("NYD_TOKEN").ok();
+            let resolved_token = token_flag
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    if username.is_none() && password.is_none() {
+                        env_token.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+                    } else {
+                        None
+                    }
+                });
 
-            config.server_url = Some(server_url.trim_end_matches('/').to_string());
+            let resp = if let Some(tok) = resolved_token {
+                remote.login_with_token(&tok).await?
+            } else {
+                let u = username
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or("Username and password are required (or provide --token)")?;
+                let p = password
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .ok_or("Password is required (or provide --token)")?;
+                remote.login(u, p).await?
+            };
+
+            config.server_url = Some(server_url);
             if let Some(tok) = resp.api_token {
                 config.token = Some(tok);
             }
@@ -63,18 +92,19 @@ pub async fn handle_auth(
             email,
             server,
         } => {
-            let server_url = server
+            let raw_server = server
                 .as_deref()
                 .or(server_flag)
                 .or(config.server_url.as_deref())
                 .unwrap_or("http://localhost:4000");
+            let server_url = CliConfig::normalize_server_url(raw_server);
 
-            let remote = RemoteClient::new(server_url, None);
+            let remote = RemoteClient::new(&server_url, None);
             let resp = remote
                 .register(&username, &password, name.as_deref(), email.as_deref())
                 .await?;
 
-            config.server_url = Some(server_url.trim_end_matches('/').to_string());
+            config.server_url = Some(server_url);
             if let Some(tok) = resp.api_token {
                 config.token = Some(tok);
             }

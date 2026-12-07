@@ -88,6 +88,27 @@ impl RemoteClient {
         Ok(resp.json::<AuthResponse>().await?)
     }
 
+    pub async fn login_with_token(
+        &self,
+        token: &str,
+    ) -> Result<AuthResponse, Box<dyn std::error::Error>> {
+        let url = format!("{}/v1/auth/login", self.base_url);
+        let resp = self
+            .client
+            .post(&url)
+            .json(&serde_json::json!({
+                "token": token,
+            }))
+            .send()
+            .await?;
+
+        if !resp.status().is_success() {
+            let err_text = resp.text().await?;
+            return Err(format!("Login failed: {err_text}").into());
+        }
+        Ok(resp.json::<AuthResponse>().await?)
+    }
+
     pub async fn register(
         &self,
         username: &str,
