@@ -303,25 +303,22 @@ html, body {
   height: calc(100vh - 48px);
   height: calc(100dvh - 48px);
   margin-top: 48px;
+  margin-left: 0;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
   user-select: none;
-  transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1), transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease, visibility 0.25s;
+  visibility: visible;
+  transition: margin-left 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0s;
   overflow: hidden;
+  will-change: margin-left;
 }
 
 .sidebar.collapsed {
-  width: 0 !important;
-  min-width: 0 !important;
-  max-width: 0 !important;
-  transform: translateX(-100%);
-  opacity: 0;
+  margin-left: calc(-1 * var(--sidebar-width));
   visibility: hidden;
   pointer-events: none;
-  border: none;
-  overflow: hidden;
-  transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1), transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease, visibility 0.25s;
+  transition: margin-left 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.25s;
 }
 
 /* Sidebar Overlay Scrollbar (Mobile-style floating pill) */
@@ -1881,31 +1878,34 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   flex-shrink: 0;
   box-shadow: -2px 0 8px rgba(0, 0, 0, 0.03);
   z-index: 10;
-  animation: slideInRight 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: slideInRight 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, margin-right;
 }
 
 .detail-pane.closing {
-  animation: slideOutRight 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+  animation: slideOutRight 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
   pointer-events: none;
 }
 
 @keyframes slideInRight {
   from {
     transform: translateX(100%);
+    margin-right: calc(-1 * min(420px, 45vw));
   }
   to {
     transform: translateX(0);
+    margin-right: 0;
   }
 }
 
 @keyframes slideOutRight {
   from {
     transform: translateX(0);
-    opacity: 1;
+    margin-right: 0;
   }
   to {
     transform: translateX(100%);
-    opacity: 0;
+    margin-right: calc(-1 * min(420px, 45vw));
   }
 }
 
@@ -3381,6 +3381,7 @@ select, .chip-btn, .view-menu-select {
     max-height: calc(100vh - 48px);
     max-height: calc(100dvh - 48px);
     margin-top: 0;
+    margin-left: 0 !important;
     width: 280px !important;
     min-width: 280px !important;
     max-width: 82vw !important;
@@ -3391,7 +3392,7 @@ select, .chip-btn, .view-menu-select {
     opacity: 1 !important;
     visibility: visible;
     pointer-events: auto;
-    transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.28s ease, visibility 0.28s;
+    transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.28s ease, visibility 0s linear 0s;
     will-change: transform;
   }
 
@@ -3404,6 +3405,7 @@ select, .chip-btn, .view-menu-select {
   }
 
   .sidebar.collapsed {
+    margin-left: 0 !important;
     transform: translateX(-100%) !important;
     width: 280px !important;
     min-width: 280px !important;
@@ -3413,7 +3415,7 @@ select, .chip-btn, .view-menu-select {
     pointer-events: none;
     box-shadow: none;
     border: none;
-    transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.28s ease, visibility 0.28s;
+    transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.28s ease, visibility 0s linear 0.28s;
   }
 
   /* Full-width sliding Detail / Edit View Pane on Mobile */
@@ -3433,7 +3435,7 @@ select, .chip-btn, .view-menu-select {
     border-left: none;
     box-shadow: none;
     background-color: var(--bg-app);
-    animation: slideInRight 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    animation: slideInRightMobile 0.24s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .detail-scroll {
@@ -3445,8 +3447,26 @@ select, .chip-btn, .view-menu-select {
   }
 
   .detail-pane.closing {
-    animation: slideOutRight 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+    animation: slideOutRightMobile 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
     pointer-events: none;
+  }
+
+  @keyframes slideInRightMobile {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes slideOutRightMobile {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(100%);
+    }
   }
 
   /* On mobile when pane takes over the view, show back caret and hide the redundant close button */

@@ -542,6 +542,22 @@ export function App() {
   const [closingTask, setClosingTask] = useState(null);
   const closingTimerRef = useRef(null);
   const activeTaskRef = useRef(null);
+  const editingTaskIdRef = useRef(editingTaskId);
+  editingTaskIdRef.current = editingTaskId;
+
+  const beginClosingTaskPanel = () => {
+    if (editingTaskIdRef.current && activeTaskRef.current) {
+      setClosingTask(activeTaskRef.current);
+      if (closingTimerRef.current) clearTimeout(closingTimerRef.current);
+      closingTimerRef.current = setTimeout(() => {
+        setClosingTask(null);
+        activeTaskRef.current = null;
+        closingTimerRef.current = null;
+      }, 300);
+    } else {
+      activeTaskRef.current = null;
+    }
+  };
   const [collapsedProjects, setCollapsedProjects] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('taskdb_collapsed_projects') || '{}');
@@ -612,14 +628,7 @@ export function App() {
       const state = e.state;
 
       if (!state || !state.taskId) {
-        if (activeTaskRef.current) {
-          setClosingTask(activeTaskRef.current);
-          if (closingTimerRef.current) clearTimeout(closingTimerRef.current);
-          closingTimerRef.current = setTimeout(() => {
-            setClosingTask(null);
-            closingTimerRef.current = null;
-          }, 300);
-        }
+        beginClosingTaskPanel();
         setEditingTaskId(null);
         if (isMobileNow) {
           setSidebarOpen(Boolean(state?.sidebarOpen));
@@ -764,14 +773,7 @@ export function App() {
 
   const handleCloseTaskDetail = () => {
     setIsLabelSelectorOpen(false);
-    if (activeTaskRef.current) {
-      setClosingTask(activeTaskRef.current);
-      if (closingTimerRef.current) clearTimeout(closingTimerRef.current);
-      closingTimerRef.current = setTimeout(() => {
-        setClosingTask(null);
-        closingTimerRef.current = null;
-      }, 300);
-    }
+    beginClosingTaskPanel();
     setEditingTaskId(null);
 
     const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
@@ -794,14 +796,7 @@ export function App() {
     if (viewId !== 'search' && searchQuery) {
       setSearchQuery('');
     }
-    if (activeTaskRef.current) {
-      setClosingTask(activeTaskRef.current);
-      if (closingTimerRef.current) clearTimeout(closingTimerRef.current);
-      closingTimerRef.current = setTimeout(() => {
-        setClosingTask(null);
-        closingTimerRef.current = null;
-      }, 300);
-    }
+    beginClosingTaskPanel();
     setEditingTaskId(null);
 
     const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
@@ -2730,6 +2725,8 @@ export function App() {
 
   if (activeTaskFromList) {
     activeTaskRef.current = activeTaskFromList;
+  } else if (!editingTaskId && !closingTask) {
+    activeTaskRef.current = null;
   }
 
   const isClosingTask = Boolean(closingTask);
