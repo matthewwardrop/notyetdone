@@ -46,7 +46,7 @@ fn print_help() {
 }
 
 fn print_version() {
-    println!("NotYetDone (nyd) v0.1.0");
+    println!("NotYetDone (nyd) v{}", env!("CARGO_PKG_VERSION"));
 }
 
 #[tokio::main]

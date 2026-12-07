@@ -110,7 +110,7 @@ docker run -d \
   ghcr.io/matthewwardrop/notyetdone:latest
 ```
 
-To pin a specific release tag, replace `:latest` with a version tag (e.g. `:0.1.0`), or use `:unstable` to track the latest build from `main`. You can also pass configuration flags via `-e`, for example to disable public registration or point at an external PostgreSQL instance:
+To pin a specific release tag, replace `:latest` with a version tag (e.g. `:0.2.0`), or use `:unstable` to track the latest build from `main`. You can also pass configuration flags via `-e`, for example to disable public registration or point at an external PostgreSQL instance:
 
 ```bash
 docker run -d \
