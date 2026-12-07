@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   InboxIcon,
   TodayCalendarIcon,
@@ -10,6 +10,8 @@ import {
   SearchIcon,
   PlusIcon,
   ChevronIcon,
+  ChevronDownIcon,
+  UploadIcon,
   WorkspaceIcon,
   CheckIcon,
   UserIcon,
@@ -58,10 +60,38 @@ export function Sidebar({
   onFilterContextMenu,
   onAddLabel,
   onLabelContextMenu,
+  onOpenAddTaskModal,
+  onOpenImportModal,
   workspaceId,
   workspaceMeta,
   workspacesList,
 }) {
+  const [showAddMenu, setShowAddMenu] = useState(false);
+  const addComboRef = useRef(null);
+
+  useEffect(() => {
+    if (!showAddMenu) return;
+
+    const handlePointerDown = (e) => {
+      if (addComboRef.current && !addComboRef.current.contains(e.target)) {
+        setShowAddMenu(false);
+      }
+    };
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowAddMenu(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showAddMenu]);
+
   return (
     <>
       {/* Mobile backdrop overlay for sidebar */}
@@ -158,6 +188,57 @@ export function Sidebar({
             </div>
           )}
         </div>
+
+        {/* Sidebar Add Task Combo */}
+        {canEditWorkspace && (
+          <div
+            className={`sidebar-add-task-combo ${showAddMenu ? 'open' : ''}`}
+            ref={addComboRef}
+          >
+            <button
+              type="button"
+              className="sidebar-add-task-btn"
+              title="Add task"
+              onClick={() => {
+                if (handleCloseMobileSidebar) handleCloseMobileSidebar();
+                if (onOpenAddTaskModal) onOpenAddTaskModal();
+              }}
+            >
+              <PlusIcon size={15} color="#ffffff" />
+              <span>Add Task</span>
+            </button>
+            <button
+              type="button"
+              className="sidebar-add-caret-btn"
+              title="More actions"
+              aria-label="More actions"
+              aria-expanded={showAddMenu}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowAddMenu((prev) => !prev);
+              }}
+            >
+              <ChevronDownIcon size={12} color="#ffffff" />
+            </button>
+            {showAddMenu && (
+              <div className="header-add-dropdown-menu sidebar-add-dropdown-menu">
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowAddMenu(false);
+                    if (handleCloseMobileSidebar) handleCloseMobileSidebar();
+                    if (onOpenImportModal) onOpenImportModal();
+                  }}
+                >
+                  <UploadIcon size={15} color="var(--primary-color)" />
+                  <span>Import...</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Sidebar Search Input */}
         <div className="sidebar-search-container">

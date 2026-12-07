@@ -1,10 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React from 'react';
 import {
   SidebarToggleIcon,
   SearchIcon,
-  PlusIcon,
-  ChevronDownIcon,
-  UploadIcon,
   SyncIcon,
   ChevronIcon,
   WorkspaceIcon,
@@ -18,7 +15,6 @@ export function AppHeader({
   apiToken,
   authStatus,
   backendMode,
-  canEditWorkspace,
   currentUser,
   handleNavigate,
   handleOpenWorkspaceMembersModal,
@@ -28,11 +24,8 @@ export function AppHeader({
   isSyncing,
   isWorkspaceMenuOpen,
   mobileSearchOpen,
-  onOpenAddTaskModal,
-  onOpenImportModal,
   openAuthModal,
   searchQuery,
-  setIsAddingTask,
   setIsWorkspaceMenuOpen,
   setMobileSearchOpen,
   setSearchQuery,
@@ -45,32 +38,6 @@ export function AppHeader({
   workspaceMeta,
   workspacesList,
 }) {
-  const [showAddMenu, setShowAddMenu] = useState(false);
-  const addComboRef = useRef(null);
-
-  useEffect(() => {
-    if (!showAddMenu) return;
-
-    const handlePointerDown = (e) => {
-      if (addComboRef.current && !addComboRef.current.contains(e.target)) {
-        setShowAddMenu(false);
-      }
-    };
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        setShowAddMenu(false);
-      }
-    };
-
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [showAddMenu]);
-
   return (
     <>
       {/* Top Header */}
@@ -230,54 +197,6 @@ export function AppHeader({
               <span className="user-badge-admin">Admin</span>
             )}
           </button>
-
-          {canEditWorkspace && (
-            <div className="header-add-task-combo" ref={addComboRef}>
-              <button
-                className="header-icon-btn header-add-btn"
-                title="Add task"
-                onClick={() => {
-                  if (onOpenAddTaskModal) {
-                    onOpenAddTaskModal();
-                  } else if (setIsAddingTask) {
-                    setIsAddingTask(true);
-                  }
-                }}
-              >
-                <PlusIcon size={18} />
-              </button>
-              <button
-                className="header-icon-btn header-add-caret-btn"
-                title="More actions"
-                aria-label="More actions"
-                aria-expanded={showAddMenu}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowAddMenu((prev) => !prev);
-                }}
-              >
-                <ChevronDownIcon size={11} />
-              </button>
-              {showAddMenu && (
-                <div className="header-add-dropdown-menu">
-                  <button
-                    type="button"
-                    className="dropdown-item"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setShowAddMenu(false);
-                      if (onOpenImportModal) {
-                        onOpenImportModal();
-                      }
-                    }}
-                  >
-                    <UploadIcon size={15} color="var(--primary, #3e66dc)" />
-                    <span>Import...</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </header>
     </>
