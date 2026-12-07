@@ -641,70 +641,6 @@ pub async fn rest_restore_task(
     Ok(Json(view))
 }
 
-async fn fetch_todoist_paged(
-    client: &reqwest::Client,
-    endpoint: &str,
-    token: &str,
-) -> Result<Vec<serde_json::Value>, ServerError> {
-    let mut all_items = Vec::new();
-    let mut cursor: Option<String> = None;
-
-    loop {
-        let mut req = client.get(endpoint).bearer_auth(token);
-        if let Some(ref c) = cursor {
-            req = req.query(&[("cursor", c)]);
-        }
-
-        let resp = req
-            .send()
-            .await
-            .map_err(|e| ServerError::BadRequest(format!("Failed to connect to Todoist API: {e}")))?;
-
-        if !resp.status().is_success() {
-            let err_body = resp.text().await.unwrap_or_default();
-            return Err(ServerError::BadRequest(format!(
-                "Todoist API error fetching {endpoint}: {err_body}"
-            )));
-        }
-
-        let body: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| ServerError::BadRequest(format!("Failed to parse Todoist response from {endpoint}: {e}")))?;
-
-        if let Some(results) = body.get("results").and_then(|r| r.as_array()) {
-            all_items.extend(results.iter().cloned());
-            if let Some(next_cursor) = body.get("next_cursor").and_then(|c| c.as_str()) {
-                if !next_cursor.is_empty() {
-                    cursor = Some(next_cursor.to_string());
-                    continue;
-                }
-            }
-        } else if let Some(items) = body.as_array() {
-            all_items.extend(items.iter().cloned());
-        } else {
-            all_items.push(body);
-        }
-        break;
-    }
-
-    Ok(all_items)
-}
-
-async fn fetch_todoist_api_bytes(token: &str) -> Result<Vec<u8>, ServerError> {
-    let http = reqwest::Client::new();
-    let projects = fetch_todoist_paged(&http, "https://api.todoist.com/api/v1/projects", token).await?;
-    let tasks = fetch_todoist_paged(&http, "https://api.todoist.com/api/v1/tasks", token).await?;
-
-    let combined = serde_json::json!({
-        "projects": projects,
-        "tasks": tasks,
-    });
-
-    serde_json::to_vec(&combined)
-        .map_err(|e| ServerError::BadRequest(format!("Failed to serialize Todoist payload: {e}")))
-}
-
 pub async fn rest_import_workspace(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -717,23 +653,9 @@ pub async fn rest_import_workspace(
         .get_importer(&format)
         .ok_or_else(|| ServerError::BadRequest(format!("Unsupported import format: {format}")))?;
 
-    let payload_bytes = if format == "todoist" {
-        if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&body) {
-            let token_opt = val
-                .get("api_token")
-                .or_else(|| val.get("token"))
-                .and_then(|t| t.as_str());
-            if let Some(token) = token_opt {
-                fetch_todoist_api_bytes(token).await?
-            } else {
-                body.to_vec()
-            }
-        } else {
-            body.to_vec()
-        }
-    } else {
-        body.to_vec()
-    };
+    let payload_bytes = nyd_core::plugins::prepare_import_payload(&format, &body)
+        .await
+        .map_err(ServerError::BadRequest)?;
 
     let store = ServerWorkspaceStore {
         store: &state.store,

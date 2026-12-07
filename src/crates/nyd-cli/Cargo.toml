@@ -10,7 +10,7 @@ name = "nyd"
 path = "src/main.rs"
 
 [dependencies]
-nyd-core = { path = "../nyd-core" }
+nyd-core = { path = "../nyd-core", features = ["remote-import"] }
 nyd-sdk = { path = "../nyd-sdk" }
 nyd-server = { path = "../nyd-server", optional = true }
 clap.workspace = true

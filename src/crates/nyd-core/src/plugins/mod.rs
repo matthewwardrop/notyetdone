@@ -19,6 +19,8 @@ pub struct ImportResult {
     pub projects_created: usize,
     pub projects_updated: usize,
     pub errors: Vec<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub project_colors: HashMap<String, String>,
 }
 
 pub struct ExportContext<'a> {
@@ -105,5 +107,13 @@ impl PluginRegistry {
 impl Default for PluginRegistry {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(feature = "remote-import")]
+pub async fn prepare_import_payload(format: &str, body: &[u8]) -> Result<Vec<u8>, String> {
+    match format.to_lowercase().as_str() {
+        "todoist" => todoist::prepare_todoist_import_payload(body).await,
+        _ => Ok(body.to_vec()),
     }
 }

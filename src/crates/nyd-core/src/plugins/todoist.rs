@@ -71,6 +71,62 @@ pub struct TodoistProject {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TodoistLabel {
+    #[serde(default, deserialize_with = "opt_string_or_number", skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TodoistFilter {
+    #[serde(default, deserialize_with = "opt_string_or_number", skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub is_deleted: bool,
+}
+
+pub fn todoist_color_to_hex(color: Option<&str>) -> Option<String> {
+    let raw = color?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if raw.starts_with('#') && raw.len() == 7 && raw[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+        return Some(raw.to_ascii_lowercase());
+    }
+    let hex = match raw.to_ascii_lowercase().as_str() {
+        "berry_red" => "#b8256f",
+        "red" => "#db4035",
+        "orange" => "#ff9933",
+        "yellow" => "#fad000",
+        "olive_green" => "#afb83b",
+        "lime_green" => "#7ecc49",
+        "green" => "#299438",
+        "mint_green" => "#6accbc",
+        "teal" => "#158fad",
+        "sky_blue" => "#14aaf5",
+        "light_blue" => "#96c3eb",
+        "blue" => "#4073ff",
+        "grape" => "#884dff",
+        "violet" => "#af38eb",
+        "lavender" => "#eb96eb",
+        "magenta" => "#e05194",
+        "salmon" => "#ff8d85",
+        "charcoal" => "#808080",
+        "grey" => "#b8b8b8",
+        "taupe" => "#ccac93",
+        _ => return None,
+    };
+    Some(hex.to_string())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TodoistTask {
     #[serde(deserialize_with = "string_or_number")]
     pub id: String,
@@ -141,6 +197,119 @@ pub struct TodoistExport {
 pub struct TodoistImporter;
 pub struct TodoistExporter;
 
+#[cfg(feature = "remote-import")]
+async fn fetch_todoist_paged(
+    client: &reqwest::Client,
+    endpoint: &str,
+    token: &str,
+) -> Result<Vec<serde_json::Value>, String> {
+    let mut all_items = Vec::new();
+    let mut cursor: Option<String> = None;
+
+    loop {
+        let mut req = client.get(endpoint).bearer_auth(token);
+        if let Some(ref c) = cursor {
+            req = req.query(&[("cursor", c)]);
+        }
+
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| format!("Failed to connect to Todoist API: {e}"))?;
+
+        if !resp.status().is_success() {
+            let err_body = resp.text().await.unwrap_or_default();
+            return Err(format!("Todoist API error fetching {endpoint}: {err_body}"));
+        }
+
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Failed to parse Todoist response from {endpoint}: {e}"))?;
+
+        if let Some(results) = body.get("results").and_then(|r| r.as_array()) {
+            all_items.extend(results.iter().cloned());
+            if let Some(next_cursor) = body.get("next_cursor").and_then(|c| c.as_str()) {
+                if !next_cursor.is_empty() {
+                    cursor = Some(next_cursor.to_string());
+                    continue;
+                }
+            }
+        } else if let Some(items) = body.as_array() {
+            all_items.extend(items.iter().cloned());
+        } else {
+            all_items.push(body);
+        }
+        break;
+    }
+
+    Ok(all_items)
+}
+
+#[cfg(feature = "remote-import")]
+async fn fetch_todoist_filters(http: &reqwest::Client, token: &str) -> Vec<serde_json::Value> {
+    if let Ok(items) = fetch_todoist_paged(http, "https://api.todoist.com/api/v1/filters", token).await {
+        if !items.is_empty() {
+            return items;
+        }
+    }
+    for sync_url in [
+        "https://api.todoist.com/api/v1/sync",
+        "https://api.todoist.com/sync/v9/sync",
+    ] {
+        if let Ok(resp) = http
+            .post(sync_url)
+            .bearer_auth(token)
+            .form(&[("sync_token", "*"), ("resource_types", r#"["filters"]"#)])
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(body) = resp.json::<serde_json::Value>().await {
+                    if let Some(arr) = body.get("filters").and_then(|v| v.as_array()) {
+                        return arr.clone();
+                    }
+                }
+            }
+        }
+    }
+    Vec::new()
+}
+
+#[cfg(feature = "remote-import")]
+pub async fn fetch_todoist_api_bytes(token: &str) -> Result<Vec<u8>, String> {
+    let http = reqwest::Client::new();
+    let projects = fetch_todoist_paged(&http, "https://api.todoist.com/api/v1/projects", token).await?;
+    let tasks = fetch_todoist_paged(&http, "https://api.todoist.com/api/v1/tasks", token).await?;
+    let labels = fetch_todoist_paged(&http, "https://api.todoist.com/api/v1/labels", token)
+        .await
+        .unwrap_or_default();
+    let filters = fetch_todoist_filters(&http, token).await;
+
+    let combined = serde_json::json!({
+        "projects": projects,
+        "labels": labels,
+        "filters": filters,
+        "tasks": tasks,
+    });
+
+    serde_json::to_vec(&combined).map_err(|e| format!("Failed to serialize Todoist payload: {e}"))
+}
+
+#[cfg(feature = "remote-import")]
+pub async fn prepare_todoist_import_payload(body: &[u8]) -> Result<Vec<u8>, String> {
+    if let Ok(val) = serde_json::from_slice::<serde_json::Value>(body) {
+        let token_opt = val
+            .get("api_token")
+            .or_else(|| val.get("token"))
+            .and_then(|t| t.as_str());
+        if let Some(token) = token_opt {
+            return fetch_todoist_api_bytes(token).await;
+        }
+    }
+    Ok(body.to_vec())
+}
+
 fn parse_todoist_projects(val_arr: &[serde_json::Value], errors: &mut Vec<String>) -> Vec<TodoistProject> {
     let mut projects = Vec::new();
     for v in val_arr {
@@ -152,6 +321,28 @@ fn parse_todoist_projects(val_arr: &[serde_json::Value], errors: &mut Vec<String
     projects
 }
 
+fn parse_todoist_labels(val_arr: &[serde_json::Value], errors: &mut Vec<String>) -> Vec<TodoistLabel> {
+    let mut labels = Vec::new();
+    for v in val_arr {
+        match serde_json::from_value::<TodoistLabel>(v.clone()) {
+            Ok(l) => labels.push(l),
+            Err(e) => errors.push(format!("Failed to parse Todoist label: {e}")),
+        }
+    }
+    labels
+}
+
+fn parse_todoist_filters(val_arr: &[serde_json::Value], errors: &mut Vec<String>) -> Vec<TodoistFilter> {
+    let mut filters = Vec::new();
+    for v in val_arr {
+        match serde_json::from_value::<TodoistFilter>(v.clone()) {
+            Ok(f) => filters.push(f),
+            Err(e) => errors.push(format!("Failed to parse Todoist filter: {e}")),
+        }
+    }
+    filters
+}
+
 fn parse_todoist_tasks(val_arr: &[serde_json::Value], errors: &mut Vec<String>) -> Vec<TodoistTask> {
     let mut tasks = Vec::new();
     for v in val_arr {
@@ -161,6 +352,283 @@ fn parse_todoist_tasks(val_arr: &[serde_json::Value], errors: &mut Vec<String>) 
         }
     }
     tasks
+}
+
+/// Translate Todoist filter query syntax into NotYetDone (`nyd-core::filter`) syntax.
+pub fn translate_todoist_filter(query: &str) -> String {
+    let bytes = query.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len + 16);
+    let mut i = 0;
+    let mut after_colon = false;
+
+    let is_word_char = |b: u8| -> bool {
+        b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
+    };
+
+    let match_ci_phrase = |pos: usize, phrase: &str| -> Option<usize> {
+        let end = pos + phrase.len();
+        if end > len {
+            return None;
+        }
+        let slice = std::str::from_utf8(&bytes[pos..end]).ok()?;
+        if !slice.eq_ignore_ascii_case(phrase) {
+            return None;
+        }
+        let prev_ok = pos == 0 || !is_word_char(bytes[pos - 1]);
+        let next_ok = end == len || !is_word_char(bytes[end]);
+        if prev_ok && next_ok {
+            Some(end)
+        } else {
+            None
+        }
+    };
+
+    while i < len {
+        let ch = bytes[i] as char;
+
+        // Preserve quoted strings and backtick strings verbatim
+        if ch == '"' || ch == '\'' || ch == '`' {
+            let quote = ch;
+            out.push(quote);
+            i += 1;
+            while i < len {
+                let c = bytes[i] as char;
+                out.push(c);
+                i += 1;
+                if c == '\\' && i < len {
+                    out.push(bytes[i] as char);
+                    i += 1;
+                } else if c == quote {
+                    break;
+                }
+            }
+            after_colon = false;
+            continue;
+        }
+
+        // Top-level comma in Todoist separates filter views (union -> |)
+        if ch == ',' {
+            if after_colon {
+                out.push(',');
+                i += 1;
+            } else {
+                if !out.ends_with(' ') {
+                    out.push(' ');
+                }
+                out.push('|');
+                out.push(' ');
+                i += 1;
+                while i < len && bytes[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+
+        // Operators reset `after_colon`
+        if ch == '&' || ch == '|' || ch == '(' || ch == ')' || ch == '!' {
+            out.push(ch);
+            i += 1;
+            after_colon = false;
+            continue;
+        }
+
+        if ch == ':' {
+            out.push(':');
+            i += 1;
+            after_colon = true;
+            continue;
+        }
+
+        // Handle `#Project`, `##Project`, `@label` (auto-backtick if name contains spaces)
+        if (ch == '#' || ch == '@') && !after_colon {
+            if ch == '#' && i + 1 < len && bytes[i + 1] as char == '#' {
+                out.push_str("##");
+                i += 2;
+            } else {
+                out.push(ch);
+                i += 1;
+            }
+            // If already quoted or backticked, let the next iteration handle it
+            if i < len && matches!(bytes[i] as char, '"' | '\'' | '`') {
+                continue;
+            }
+            let start = i;
+            while i < len {
+                let c = bytes[i] as char;
+                if matches!(c, '&' | '|' | ',' | '(' | ')' | '!' | '#' | '@' | ':') {
+                    break;
+                }
+                i += 1;
+            }
+            let raw_name = std::str::from_utf8(&bytes[start..i]).unwrap_or("");
+            let trimmed = raw_name.trim_end();
+            let trailing_ws_len = raw_name.len() - trimmed.len();
+            if trimmed.contains(char::is_whitespace) {
+                out.push('`');
+                out.push_str(trimmed);
+                out.push('`');
+            } else {
+                out.push_str(trimmed);
+            }
+            if trailing_ws_len > 0 {
+                out.push_str(&raw_name[trimmed.len()..]);
+            }
+            continue;
+        }
+
+        if ch.is_ascii_whitespace() {
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+
+        if !after_colon {
+            // Check `field:` aliases first
+            if let Some(end) = match_ci_phrase(i, "due on")
+                .or_else(|| match_ci_phrase(i, "date"))
+            {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    out.push_str("due:");
+                    i = k + 1;
+                    after_colon = true;
+                    continue;
+                }
+            }
+            if let Some(end) = match_ci_phrase(i, "assigned to") {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    out.push_str("assignee:");
+                    i = k + 1;
+                    after_colon = true;
+                    continue;
+                }
+            }
+            if let Some(end) = match_ci_phrase(i, "assigned by") {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    out.push_str("assigner:");
+                    i = k + 1;
+                    after_colon = true;
+                    continue;
+                }
+            }
+            if let Some(end) = match_ci_phrase(i, "created by") {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    out.push_str("creator:");
+                    i = k + 1;
+                    after_colon = true;
+                    continue;
+                }
+            }
+            if let Some(end) = match_ci_phrase(i, "search") {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    i = k + 1;
+                    while i < len && bytes[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    continue;
+                }
+            }
+
+            // Multi-word Todoist keywords
+            if let Some(end) = match_ci_phrase(i, "no due date")
+                .or_else(|| match_ci_phrase(i, "no date"))
+            {
+                out.push_str("!due");
+                i = end;
+                continue;
+            }
+            if let Some(end) = match_ci_phrase(i, "no deadline") {
+                out.push_str("!deadline");
+                i = end;
+                continue;
+            }
+            if let Some(end) = match_ci_phrase(i, "no labels") {
+                out.push_str("!label");
+                i = end;
+                continue;
+            }
+            if let Some(end) = match_ci_phrase(i, "no assignee")
+                .or_else(|| match_ci_phrase(i, "shared"))
+            {
+                out.push_str("!assignee");
+                i = end;
+                continue;
+            }
+            if let Some(end) = match_ci_phrase(i, "no priority") {
+                out.push_str("!priority");
+                i = end;
+                continue;
+            }
+            if let Some(end) = match_ci_phrase(i, "next 7 days")
+                .or_else(|| match_ci_phrase(i, "7 days"))
+            {
+                out.push_str("(due: today | (due after: today & due before: +7 days))");
+                i = end;
+                continue;
+            }
+
+            // Single-word Todoist date/entity shorthands (only when not followed by `:`)
+            if let Some(end) = match_ci_phrase(i, "overdue")
+                .or_else(|| match_ci_phrase(i, "od"))
+            {
+                out.push_str("due before: today");
+                i = end;
+                continue;
+            }
+            if let Some(end) = match_ci_phrase(i, "today") {
+                out.push_str("due: today");
+                i = end;
+                continue;
+            }
+            if let Some(end) = match_ci_phrase(i, "tomorrow") {
+                out.push_str("due: tomorrow");
+                i = end;
+                continue;
+            }
+            if let Some(end) = match_ci_phrase(i, "yesterday") {
+                out.push_str("due: yesterday");
+                i = end;
+                continue;
+            }
+            if let Some(end) = match_ci_phrase(i, "subtask") {
+                out.push_str("parent");
+                i = end;
+                continue;
+            }
+        }
+
+        // Advance one UTF-8 character
+        let rest = std::str::from_utf8(&bytes[i..]).unwrap_or("");
+        if let Some(c) = rest.chars().next() {
+            out.push(c);
+            i += c.len_utf8();
+        } else {
+            i += 1;
+        }
+    }
+
+    out.trim().to_string()
 }
 
 impl Importer for TodoistImporter {
@@ -189,18 +657,37 @@ impl Importer for TodoistImporter {
 
         let mut project_mapping: HashMap<String, String> = HashMap::new();
         let mut task_mapping: HashMap<String, String> = HashMap::new();
+        let mut project_colors: HashMap<String, String> = HashMap::new();
 
         let root: serde_json::Value = serde_json::from_str(&raw)
             .map_err(|e| format!("Input is not valid JSON: {e}"))?;
 
         let mut projects = Vec::new();
         let mut tasks = Vec::new();
+        let mut labels = Vec::new();
+        let mut filters = Vec::new();
 
         if let Some(p_val) = root.get("projects") {
             if let Some(arr) = p_val.as_array() {
                 projects.extend(parse_todoist_projects(arr, &mut errors));
             } else if let Some(arr) = p_val.get("results").and_then(|r| r.as_array()) {
                 projects.extend(parse_todoist_projects(arr, &mut errors));
+            }
+        }
+
+        if let Some(l_val) = root.get("labels") {
+            if let Some(arr) = l_val.as_array() {
+                labels.extend(parse_todoist_labels(arr, &mut errors));
+            } else if let Some(arr) = l_val.get("results").and_then(|r| r.as_array()) {
+                labels.extend(parse_todoist_labels(arr, &mut errors));
+            }
+        }
+
+        if let Some(f_val) = root.get("filters") {
+            if let Some(arr) = f_val.as_array() {
+                filters.extend(parse_todoist_filters(arr, &mut errors));
+            } else if let Some(arr) = f_val.get("results").and_then(|r| r.as_array()) {
+                filters.extend(parse_todoist_filters(arr, &mut errors));
             }
         }
 
@@ -233,13 +720,46 @@ impl Importer for TodoistImporter {
 
         let has_todoist_structure = (root.is_object()
             && (root.get("projects").is_some()
+                || root.get("labels").is_some()
+                || root.get("filters").is_some()
                 || root.get("tasks").is_some()
                 || root.get("items").is_some()
                 || root.get("results").is_some()))
             || root.is_array();
 
-        if projects.is_empty() && tasks.is_empty() && !has_todoist_structure {
+        if projects.is_empty() && labels.is_empty() && filters.is_empty() && tasks.is_empty() && !has_todoist_structure {
             return Err("Input is not valid Todoist JSON data".into());
+        }
+
+        // 0. Import Labels & their Todoist colors
+        for label in labels {
+            let clean = label.name.trim();
+            if clean.is_empty() {
+                continue;
+            }
+            let hex = todoist_color_to_hex(label.color.as_deref());
+            if let Err(e) = ctx.store.upsert_label(&ws_id, clean, hex.as_deref()) {
+                errors.push(format!("Failed to upsert label {}: {e}", clean));
+            }
+        }
+
+        // 0b. Import Saved Filters & their Todoist colors
+        for filter in filters {
+            if filter.is_deleted {
+                continue;
+            }
+            let clean_name = filter.name.trim();
+            let translated_query = translate_todoist_filter(filter.query.trim());
+            if clean_name.is_empty() || translated_query.is_empty() {
+                continue;
+            }
+            let hex = todoist_color_to_hex(filter.color.as_deref());
+            if let Err(e) = ctx
+                .store
+                .upsert_saved_filter(&ws_id, clean_name, &translated_query, hex.as_deref())
+            {
+                errors.push(format!("Failed to import filter {}: {e}", clean_name));
+            }
         }
 
         let mut inbox_project_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -265,6 +785,8 @@ impl Importer for TodoistImporter {
                     })
                 });
 
+            let proj_hex = todoist_color_to_hex(proj.color.as_deref());
+
             if let Some(taskdb_id) = existing_id {
                 let update = UpdateProjectInput {
                     workspace_id: ws_id.clone(),
@@ -284,6 +806,9 @@ impl Importer for TodoistImporter {
                 };
                 if ctx.store.update_project(update).is_ok() {
                     projects_updated += 1;
+                    if let Some(hex) = proj_hex {
+                        project_colors.insert(taskdb_id.clone(), hex);
+                    }
                     project_mapping.insert(proj.id, taskdb_id);
                 }
             } else {
@@ -301,6 +826,9 @@ impl Importer for TodoistImporter {
                 match ctx.store.create_project(input) {
                     Ok(created) => {
                         projects_created += 1;
+                        if let Some(hex) = proj_hex {
+                            project_colors.insert(created.id.clone(), hex);
+                        }
                         project_mapping.insert(proj.id, created.id);
                     }
                     Err(e) => errors.push(format!("Failed to create project {}: {e}", proj.id)),
@@ -459,6 +987,7 @@ impl Importer for TodoistImporter {
             projects_created,
             projects_updated,
             errors,
+            project_colors,
         })
     }
 }
@@ -637,5 +1166,28 @@ mod tests {
         }"#;
         let task: TodoistTask = serde_json::from_str(task_json).expect("deserialize task with due");
         assert_eq!(task.due.as_ref().and_then(|d| d.date.as_deref()), Some("2026-11-16"));
+    }
+
+    #[test]
+    fn test_translate_todoist_filters_and_colors() {
+        assert_eq!(todoist_color_to_hex(Some("berry_red")), Some("#b8256f".to_string()));
+        assert_eq!(todoist_color_to_hex(Some("teal")), Some("#158fad".to_string()));
+        assert_eq!(todoist_color_to_hex(Some("#FF5500")), Some("#ff5500".to_string()));
+
+        let cases = [
+            ("overdue, today", "due before: today | due: today"),
+            ("today & p1 & @urgent", "due: today & p1 & @urgent"),
+            ("no date & !subtask", "!due & !parent"),
+            ("#My Project & due before: +7 days", "#`My Project` & due before: +7 days"),
+            ("7 days & no labels", "(due: today | (due after: today & due before: +7 days)) & !label"),
+            ("assigned to: alice & due on: tomorrow", "assignee: alice & due: tomorrow"),
+        ];
+
+        for (input, expected) in cases {
+            let translated = translate_todoist_filter(input);
+            assert_eq!(translated, expected, "input: {input}");
+            crate::filter::parse_filter(&translated)
+                .unwrap_or_else(|e| panic!("translated filter '{translated}' failed to parse: {e}"));
+        }
     }
 }

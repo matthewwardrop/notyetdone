@@ -184,4 +184,23 @@ pub trait SyncEntityStore: Send + Sync {
         project_id: Option<&str>,
         include_completed: bool,
     ) -> Result<Vec<TaskView>, Box<dyn std::error::Error + Send + Sync>>;
+
+    fn upsert_label(
+        &self,
+        _workspace_id: &str,
+        _name: &str,
+        _color: Option<&str>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn upsert_saved_filter(
+        &self,
+        _workspace_id: &str,
+        _name: &str,
+        _query: &str,
+        _color: Option<&str>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
 }

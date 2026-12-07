@@ -15,7 +15,7 @@ bundle-ui = ["dep:rust-embed", "dep:mime_guess"]
 ui = ["bundle-ui"]
 
 [dependencies]
-nyd-core = { path = "../nyd-core" }
+nyd-core = { path = "../nyd-core", features = ["remote-import"] }
 automerge.workspace = true
 rusqlite.workspace = true
 diesel.workspace = true

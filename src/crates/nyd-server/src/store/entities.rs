@@ -1238,4 +1238,52 @@ impl<'a> nyd_core::dto::SyncEntityStore for ServerWorkspaceStore<'a> {
         }
         Ok(tasks)
     }
+
+    fn upsert_label(
+        &self,
+        workspace_id: &str,
+        name: &str,
+        color: Option<&str>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let ws_uuid = Uuid::parse_str(workspace_id)
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+        self.store
+            .create_workspace_label(self.actor_id, ws_uuid, name, color)
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+        Ok(())
+    }
+
+    fn upsert_saved_filter(
+        &self,
+        workspace_id: &str,
+        name: &str,
+        query: &str,
+        color: Option<&str>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let ws_uuid = Uuid::parse_str(workspace_id)
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+        let existing = self
+            .store
+            .list_workspace_filters(self.actor_id, ws_uuid, None)
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+        if let Some(found) = existing.into_iter().find(|f| f.name.eq_ignore_ascii_case(name)) {
+            let filter_uuid = Uuid::parse_str(&found.id)
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+            self.store
+                .update_workspace_filter(
+                    self.actor_id,
+                    ws_uuid,
+                    filter_uuid,
+                    Some(name),
+                    Some(query),
+                    color,
+                )
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+        } else {
+            self.store
+                .create_workspace_filter(self.actor_id, ws_uuid, name, query, color)
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+        }
+        Ok(())
+    }
 }

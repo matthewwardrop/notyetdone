@@ -58,7 +58,9 @@ pub async fn handle_import(
             if !is_json {
                 println!("{} Fetching projects and tasks from Todoist API...", "↳".cyan());
             }
-            let live_json = fetch_from_todoist_api(tok).await?;
+            let live_json = nyd_core::plugins::todoist::fetch_todoist_api_bytes(tok)
+                .await
+                .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
             Box::new(std::io::Cursor::new(live_json))
         } else {
             open_reader(file_opt)?
@@ -111,39 +113,4 @@ fn open_reader(file_opt: Option<PathBuf>) -> Result<Box<dyn Read>, Box<dyn std::
         }
         None => Ok(Box::new(io::stdin())),
     }
-}
-
-async fn fetch_from_todoist_api(token: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let http = reqwest::Client::new();
-
-    let projects_resp = http
-        .get("https://api.todoist.com/rest/v2/projects")
-        .bearer_auth(token)
-        .send()
-        .await?;
-
-    if !projects_resp.status().is_success() {
-        let err_body = projects_resp.text().await?;
-        return Err(format!("Todoist API error fetching projects: {err_body}").into());
-    }
-    let projects: serde_json::Value = projects_resp.json().await?;
-
-    let tasks_resp = http
-        .get("https://api.todoist.com/rest/v2/tasks")
-        .bearer_auth(token)
-        .send()
-        .await?;
-
-    if !tasks_resp.status().is_success() {
-        let err_body = tasks_resp.text().await?;
-        return Err(format!("Todoist API error fetching tasks: {err_body}").into());
-    }
-    let tasks: serde_json::Value = tasks_resp.json().await?;
-
-    let combined = serde_json::json!({
-        "projects": projects,
-        "tasks": tasks,
-    });
-
-    Ok(serde_json::to_vec(&combined)?)
 }

@@ -159,6 +159,7 @@ impl Importer for JsonImporter {
             projects_created,
             projects_updated: 0,
             errors,
+            project_colors: std::collections::HashMap::new(),
         })
     }
 }

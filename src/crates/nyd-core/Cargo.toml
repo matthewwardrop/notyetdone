@@ -12,6 +12,11 @@ serde_json.workspace = true
 chrono.workspace = true
 base64.workspace = true
 thiserror.workspace = true
+reqwest = { workspace = true, optional = true }
+
+[features]
+default = []
+remote-import = ["dep:reqwest"]
 
 [dev-dependencies]
 proptest.workspace = true
