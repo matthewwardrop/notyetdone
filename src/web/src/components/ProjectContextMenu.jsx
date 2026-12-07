@@ -1,50 +1,22 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  InboxIcon,
-  TodayCalendarIcon,
-  UpcomingIcon,
-  FiltersLabelsIcon,
-  CompletedIcon,
   TrashIcon,
-  SidebarToggleIcon,
-  SearchIcon,
   PlusIcon,
-  SyncIcon,
-  PriorityFlagIcon,
   HashIcon,
-  SubtaskIcon,
   ChevronIcon,
-  WarningIcon,
-  WorkspaceIcon,
-  ViewOptionsIcon,
   CheckIcon,
-  SortIcon,
-  DeadlineIcon,
-  GripIcon,
-  MoreHorizontalIcon,
   EditIcon,
-  DuplicateIcon,
   MoveToIcon,
-  SunIcon,
-  LoungeIcon,
-  CalendarMonthIcon,
-  BackCaretIcon,
-  InstallAppIcon,
-  UserIcon,
-  UsersIcon,
-  EyeIcon,
-  ShieldIcon,
-  KeyIcon,
   getProjectColor,
   PROJECT_COLORS,
   PROJECT_COLOR_META,
-  PRIORITY_META,
 } from '../icons';
 
 export function ProjectContextMenu({
   menu,
   onClose,
   onEdit,
+  onCreateNested,
   onChangeColor,
   onMoveProject,
   onDelete,
@@ -195,21 +167,7 @@ export function ProjectContextMenu({
               });
             }}
           >
-            {isCustomColor ? (
-              <CheckIcon size={12} color="#ffffff" />
-            ) : (
-              <span
-                style={{
-                  fontSize: 13,
-                  fontWeight: 700,
-                  color: '#ffffff',
-                  textShadow: '0 1px 2px rgba(0,0,0,0.8)',
-                  lineHeight: 1,
-                }}
-              >
-                +
-              </span>
-            )}
+            {isCustomColor && <CheckIcon size={12} color="#ffffff" />}
           </button>
         </div>
 
@@ -273,6 +231,20 @@ export function ProjectContextMenu({
         )}
 
         <div className="context-menu-divider" />
+
+        {/* Create Nested Project */}
+        {onCreateNested && (
+          <button
+            className="context-menu-item"
+            onClick={() => {
+              onCreateNested(project.id);
+              onClose();
+            }}
+          >
+            <PlusIcon size={15} />
+            <span>Create nested project</span>
+          </button>
+        )}
 
         {/* Move / Nest Project */}
         <button

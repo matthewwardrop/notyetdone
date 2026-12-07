@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { TodayCalendarIcon } from '../icons';
 
 export function IsoDateInput({

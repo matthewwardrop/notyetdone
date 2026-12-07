@@ -1,46 +1,6 @@
 import React from 'react';
 import { Modal } from './Modal';
-import {
-  InboxIcon,
-  TodayCalendarIcon,
-  UpcomingIcon,
-  FiltersLabelsIcon,
-  CompletedIcon,
-  TrashIcon,
-  SidebarToggleIcon,
-  SearchIcon,
-  PlusIcon,
-  SyncIcon,
-  PriorityFlagIcon,
-  HashIcon,
-  SubtaskIcon,
-  ChevronIcon,
-  WarningIcon,
-  WorkspaceIcon,
-  ViewOptionsIcon,
-  CheckIcon,
-  SortIcon,
-  DeadlineIcon,
-  GripIcon,
-  MoreHorizontalIcon,
-  EditIcon,
-  DuplicateIcon,
-  MoveToIcon,
-  SunIcon,
-  LoungeIcon,
-  CalendarMonthIcon,
-  BackCaretIcon,
-  InstallAppIcon,
-  UserIcon,
-  UsersIcon,
-  EyeIcon,
-  ShieldIcon,
-  KeyIcon,
-  getProjectColor,
-  PROJECT_COLORS,
-  PROJECT_COLOR_META,
-  PRIORITY_META,
-} from '../icons';
+import { CheckIcon, PROJECT_COLORS, PROJECT_COLOR_META } from '../icons';
 
 export function ProjectModals({
   editProjectColor,
@@ -192,20 +152,8 @@ export function ProjectModals({
                       onChange={(e) => setNewProjectColor(e.target.value)}
                       style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
                     />
-                    {!PROJECT_COLORS.some((c) => c.toLowerCase() === newProjectColor.toLowerCase()) ? (
+                    {!PROJECT_COLORS.some((c) => c.toLowerCase() === newProjectColor.toLowerCase()) && (
                       <CheckIcon size={14} color="#ffffff" />
-                    ) : (
-                      <span
-                        style={{
-                          fontSize: 14,
-                          fontWeight: 700,
-                          color: '#ffffff',
-                          textShadow: '0 1px 2px rgba(0,0,0,0.8)',
-                          lineHeight: 1,
-                        }}
-                      >
-                        +
-                      </span>
                     )}
                   </label>
                 </div>
@@ -347,20 +295,8 @@ export function ProjectModals({
                       onChange={(e) => setEditProjectColor(e.target.value)}
                       style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
                     />
-                    {!PROJECT_COLORS.some((c) => c.toLowerCase() === editProjectColor.toLowerCase()) ? (
+                    {!PROJECT_COLORS.some((c) => c.toLowerCase() === editProjectColor.toLowerCase()) && (
                       <CheckIcon size={14} color="#ffffff" />
-                    ) : (
-                      <span
-                        style={{
-                          fontSize: 14,
-                          fontWeight: 700,
-                          color: '#ffffff',
-                          textShadow: '0 1px 2px rgba(0,0,0,0.8)',
-                          lineHeight: 1,
-                        }}
-                      >
-                        +
-                      </span>
                     )}
                   </label>
                 </div>

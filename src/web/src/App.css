@@ -436,10 +436,11 @@ html, body {
 }
 
 .tree-expander-btn {
+  position: absolute;
   background: transparent;
   border: none;
   color: var(--text-muted);
-  width: 20px;
+  width: 14px;
   height: 20px;
   border-radius: 3px;
   display: flex;
@@ -447,6 +448,7 @@ html, body {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
+  padding: 0;
 }
 
 .tree-expander-btn:hover {
@@ -454,10 +456,8 @@ html, body {
   color: var(--text-main);
 }
 
-.tree-expander-placeholder {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
+.nav-item.project-nav-item {
+  position: relative;
 }
 
 .cycle-conflict-tag {
@@ -473,6 +473,12 @@ html, body {
 }
 
 .nav-count {
+  min-width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -494,11 +500,14 @@ html, body {
   border: none;
   color: var(--text-muted);
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 2px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
   border-radius: 4px;
+  flex-shrink: 0;
 }
 
 .nav-header-btn:hover {
@@ -953,8 +962,9 @@ html, body {
 /* Quick Color Palette Row in Context Menu */
 .context-menu-color-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   padding: 4px 6px;
   gap: 6px;
 }
@@ -983,15 +993,16 @@ html, body {
 
 .context-color-btn.custom-color-btn {
   background: conic-gradient(
-    from 180deg at 50% 50%,
-    #ff0000 0deg,
-    #ffa500 50deg,
-    #ffff00 100deg,
-    #008000 150deg,
-    #0000ff 220deg,
-    #4b0082 280deg,
-    #ee82ee 330deg,
-    #ff0000 360deg
+    from 0deg at 50% 50%,
+    #ff3b30 0deg,
+    #ff9500 45deg,
+    #ffcc00 90deg,
+    #34c759 135deg,
+    #00c7be 180deg,
+    #007aff 225deg,
+    #af52de 270deg,
+    #ff2d55 315deg,
+    #ff3b30 360deg
   );
   position: relative;
   overflow: hidden;

@@ -155,20 +155,8 @@ export function FilterModal({
                 onChange={(e) => setColor(e.target.value)}
                 style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
               />
-              {!PROJECT_COLORS.some((c) => c.toLowerCase() === color.toLowerCase()) ? (
+              {!PROJECT_COLORS.some((c) => c.toLowerCase() === color.toLowerCase()) && (
                 <CheckIcon size={14} color="#ffffff" />
-              ) : (
-                <span
-                  style={{
-                    fontSize: 14,
-                    fontWeight: 700,
-                    color: '#ffffff',
-                    textShadow: '0 1px 2px rgba(0,0,0,0.8)',
-                    lineHeight: 1,
-                  }}
-                >
-                  +
-                </span>
               )}
             </label>
           </div>

@@ -42,6 +42,20 @@ impl ServerStore {
         })
     }
 
+    pub fn delete_workspace_label(
+        &self,
+        actor_id: Uuid,
+        ws_id: Uuid,
+        name: &str,
+    ) -> Result<bool, ServerError> {
+        let mut conn = self.conn()?;
+        let role = get_member_role_tx(&mut conn, ws_id, actor_id)?;
+        if !role.can_edit() {
+            return Err(ServerError::Forbidden("viewer cannot delete labels".into()));
+        }
+        db::delete_workspace_label(&mut conn, &ws_id.to_string(), name)
+    }
+
     pub fn list_workspace_filters(
         &self,
         actor_id: Uuid,

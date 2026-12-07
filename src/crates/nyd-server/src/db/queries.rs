@@ -841,6 +841,22 @@ pub fn upsert_workspace_label(
     })
 }
 
+pub fn delete_workspace_label(
+    conn: &mut DbConn,
+    ws_id: &str,
+    name: &str,
+) -> Result<bool, ServerError> {
+    with_conn!(conn, c => {
+        let count = diesel::delete(
+            workspace_labels::table
+                .filter(workspace_labels::workspace_id.eq(ws_id))
+                .filter(workspace_labels::name.eq(name)),
+        )
+        .execute(c)?;
+        Ok(count > 0)
+    })
+}
+
 // ============================================================================
 // Workspace Saved Filters
 // ============================================================================

@@ -6,40 +6,15 @@ import {
   FiltersLabelsIcon,
   CompletedIcon,
   TrashIcon,
-  SidebarToggleIcon,
   SearchIcon,
   PlusIcon,
-  SyncIcon,
-  PriorityFlagIcon,
-  HashIcon,
-  SubtaskIcon,
   ChevronIcon,
-  WarningIcon,
   WorkspaceIcon,
-  ViewOptionsIcon,
   CheckIcon,
-  SortIcon,
-  DeadlineIcon,
-  GripIcon,
-  MoreHorizontalIcon,
-  EditIcon,
-  DuplicateIcon,
-  MoveToIcon,
-  SunIcon,
-  LoungeIcon,
-  CalendarMonthIcon,
-  BackCaretIcon,
-  InstallAppIcon,
   UserIcon,
   UsersIcon,
-  EyeIcon,
-  ShieldIcon,
-  KeyIcon,
-  getProjectColor,
-  PROJECT_COLORS,
-  PROJECT_COLOR_META,
-  PRIORITY_META,
 } from '../icons';
+import { SidebarNavItem, SidebarSectionHeader } from './SidebarNav';
 
 export function Sidebar({
   allLabels,
@@ -80,6 +55,8 @@ export function Sidebar({
   viewCounts = {},
   onAddFilter,
   onFilterContextMenu,
+  onAddLabel,
+  onLabelContextMenu,
   workspaceId,
   workspaceMeta,
   workspacesList,
@@ -214,22 +191,24 @@ export function Sidebar({
           }}
         >
           <div className="nav-section">
-            <div
-              className={`nav-item ${currentView === 'search' ? 'active' : ''}`}
+            <SidebarNavItem
+              icon={<SearchIcon size={18} />}
+              label="Search"
+              isActive={currentView === 'search'}
               onClick={() => handleNavigate('search')}
-            >
-              <div className="nav-item-left">
-                <SearchIcon size={18} />
-                <span>Search</span>
-              </div>
-            </div>
+            />
 
-            <div
-              className={`nav-item ${currentView === 'inbox' ? 'active' : ''} ${
+            <SidebarNavItem
+              icon={<InboxIcon size={18} />}
+              label="Inbox"
+              count={viewCounts.inbox ?? 0}
+              showZeroCount={true}
+              isActive={currentView === 'inbox'}
+              className={
                 dragOverTarget?.type === 'project-target' && dragOverTarget?.id === 'inbox'
                   ? 'drop-target-project'
                   : ''
-              }`}
+              }
               data-drag-project-id="inbox"
               onClick={() => {
                 if (touchJustDraggedRef.current) return;
@@ -253,79 +232,51 @@ export function Sidebar({
                 setDraggedItem(null);
                 setDragOverTarget(null);
               }}
-            >
-              <div className="nav-item-left">
-                <InboxIcon size={18} />
-                <span>Inbox</span>
-              </div>
-              <span className="nav-count">{viewCounts.inbox ?? 0}</span>
-            </div>
+            />
 
-            <div
-              className={`nav-item ${currentView === 'today' ? 'active' : ''}`}
+            <SidebarNavItem
+              icon={<TodayCalendarIcon size={18} />}
+              label="Today"
+              count={viewCounts.today ?? 0}
+              showZeroCount={true}
+              isActive={currentView === 'today'}
               onClick={() => handleNavigate('today')}
-            >
-              <div className="nav-item-left">
-                <TodayCalendarIcon size={18} />
-                <span>Today</span>
-              </div>
-              <span className="nav-count">{viewCounts.today ?? 0}</span>
-            </div>
+            />
 
-            <div
-              className={`nav-item ${currentView === 'upcoming' ? 'active' : ''}`}
+            <SidebarNavItem
+              icon={<UpcomingIcon size={18} />}
+              label="Upcoming"
+              count={viewCounts.upcoming ?? 0}
+              showZeroCount={true}
+              isActive={currentView === 'upcoming'}
               onClick={() => handleNavigate('upcoming')}
-            >
-              <div className="nav-item-left">
-                <UpcomingIcon size={18} />
-                <span>Upcoming</span>
-              </div>
-              <span className="nav-count">{viewCounts.upcoming ?? 0}</span>
-            </div>
+            />
 
-            <div
-              className={`nav-item ${currentView === 'completed' ? 'active' : ''}`}
+            <SidebarNavItem
+              icon={<CompletedIcon size={18} />}
+              label="Completed"
+              count={tasks.filter((t) => t.isCompleted).length}
+              showZeroCount={true}
+              isActive={currentView === 'completed'}
               onClick={() => handleNavigate('completed')}
-            >
-              <div className="nav-item-left">
-                <CompletedIcon size={18} />
-                <span>Completed</span>
-              </div>
-              <span className="nav-count">
-                {tasks.filter((t) => t.isCompleted).length}
-              </span>
-            </div>
+            />
 
-            <div
-              className={`nav-item ${currentView === 'trash' ? 'active' : ''}`}
+            <SidebarNavItem
+              icon={<TrashIcon size={18} />}
+              label="Trash"
+              count={deletedTasks.length}
+              isActive={currentView === 'trash'}
               onClick={() => handleNavigate('trash')}
-            >
-              <div className="nav-item-left">
-                <TrashIcon size={18} />
-                <span>Trash</span>
-              </div>
-              {deletedTasks.length > 0 && (
-                <span className="nav-count">
-                  {deletedTasks.length}
-                </span>
-              )}
-            </div>
+            />
           </div>
 
           {/* Saved Filters Nav */}
           <div className="nav-section">
-            <div className="nav-header">
-              <span>Filters</span>
-              {canEditWorkspace && (
-                <button
-                  className="nav-header-btn"
-                  title="Add Filter"
-                  onClick={onAddFilter}
-                >
-                  <PlusIcon size={14} />
-                </button>
-              )}
-            </div>
+            <SidebarSectionHeader
+              title="Filters"
+              actionTitle="Add Filter"
+              onAction={canEditWorkspace ? onAddFilter : null}
+            />
             {workspaceFilters.length === 0 ? (
               <div style={{ padding: '4px 12px', fontSize: 12, color: 'var(--text-muted)' }}>
                 No saved filters
@@ -334,9 +285,13 @@ export function Sidebar({
               workspaceFilters.map((flt) => {
                 const viewKey = `filter:${flt.id}`;
                 return (
-                  <div
+                  <SidebarNavItem
                     key={flt.id}
-                    className={`nav-item ${currentView === viewKey ? 'active' : ''}`}
+                    icon={<FiltersLabelsIcon size={16} color={flt.color || 'var(--text-muted)'} />}
+                    label={flt.name}
+                    count={flt.taskCount ?? 0}
+                    showZeroCount={true}
+                    isActive={currentView === viewKey}
                     onClick={() => handleNavigate(viewKey)}
                     onContextMenu={(e) => {
                       if (!canEditWorkspace || !onFilterContextMenu) return;
@@ -345,21 +300,7 @@ export function Sidebar({
                       onFilterContextMenu({ filter: flt, x: e.clientX, y: e.clientY });
                     }}
                     title={flt.query}
-                  >
-                    <div className="nav-item-left" style={{ minWidth: 0, flex: 1 }}>
-                      <FiltersLabelsIcon size={16} color={flt.color || 'var(--text-muted)'} />
-                      <span
-                        style={{
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {flt.name}
-                      </span>
-                    </div>
-                    <span className="nav-count">{flt.taskCount ?? 0}</span>
-                  </div>
+                  />
                 );
               })
             )}
@@ -367,9 +308,19 @@ export function Sidebar({
 
           {/* Projects Nav (Hierarchical & Collapsible) */}
           <div className="nav-section">
-            <div
-              className={`nav-header ${dragOverTarget?.type === 'root-projects' ? 'drop-target-root-header' : ''}`}
+            <SidebarSectionHeader
+              title="Projects"
+              className={dragOverTarget?.type === 'root-projects' ? 'drop-target-root-header' : ''}
               data-drag-root-projects="true"
+              badge={
+                dragOverTarget?.type === 'root-projects' ? (
+                  <span style={{ fontSize: 11, color: 'var(--primary-color)', fontWeight: 600 }}>
+                    (Move to top level)
+                  </span>
+                ) : null
+              }
+              actionTitle="Add Project"
+              onAction={canEditWorkspace ? () => setShowAddProjectModal(true) : null}
               onDragOver={(e) => {
                 if (draggedItem?.type === 'project') {
                   e.preventDefault();
@@ -378,7 +329,7 @@ export function Sidebar({
                   e.dataTransfer.dropEffect = 'move';
                 }
               }}
-              onDragLeave={(e) => {
+              onDragLeave={() => {
                 if (dragOverTarget?.type === 'root-projects') {
                   setDragOverTarget(null);
                 }
@@ -392,23 +343,7 @@ export function Sidebar({
                 setDraggedItem(null);
                 setDragOverTarget(null);
               }}
-            >
-              <span>Projects</span>
-              {dragOverTarget?.type === 'root-projects' && (
-                <span style={{ fontSize: 11, color: 'var(--primary-color)', fontWeight: 600 }}>
-                  (Move to top level)
-                </span>
-              )}
-              {canEditWorkspace && (
-                <button
-                  className="nav-header-btn"
-                  title="Add Project"
-                  onClick={() => setShowAddProjectModal(true)}
-                >
-                  <PlusIcon size={14} />
-                </button>
-              )}
-            </div>
+            />
             {projectTree.map((rootNode) => renderProjectNode(rootNode, 0))}
             {projects.length === 0 && (
               <div style={{ padding: '6px 12px', fontSize: 12, color: 'var(--text-muted)' }}>
@@ -418,25 +353,34 @@ export function Sidebar({
           </div>
 
           {/* Labels Nav */}
-          {allLabels.length > 0 && (
-            <div className="nav-section">
-              <div className="nav-header">
-                <span>Labels</span>
+          <div className="nav-section">
+            <SidebarSectionHeader
+              title="Labels"
+              actionTitle="Add Label"
+              onAction={canEditWorkspace ? onAddLabel : null}
+            />
+            {allLabels.length === 0 ? (
+              <div style={{ padding: '4px 12px', fontSize: 12, color: 'var(--text-muted)' }}>
+                No labels yet
               </div>
-              {allLabels.map((lbl) => (
-                <div
+            ) : (
+              allLabels.map((lbl) => (
+                <SidebarNavItem
                   key={lbl.name}
-                  className={`nav-item ${currentView === `label:${lbl.name}` ? 'active' : ''}`}
+                  icon={<FiltersLabelsIcon size={16} color={lbl.color || '#eb8909'} />}
+                  label={lbl.name}
+                  isActive={currentView === `label:${lbl.name}`}
                   onClick={() => handleNavigate(`label:${lbl.name}`)}
-                >
-                  <div className="nav-item-left">
-                    <FiltersLabelsIcon size={16} color={lbl.color || '#eb8909'} />
-                    <span>{lbl.name}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                  onContextMenu={(e) => {
+                    if (!canEditWorkspace || !onLabelContextMenu) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onLabelContextMenu({ label: lbl, x: e.clientX, y: e.clientY });
+                  }}
+                />
+              ))
+            )}
+          </div>
         </div>
 
         {/* Sidebar Footer with Connection Status, Settings & Install */}

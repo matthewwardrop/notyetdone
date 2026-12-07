@@ -1,46 +1,6 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState } from 'react';
 import { Modal } from './Modal';
-import {
-  InboxIcon,
-  TodayCalendarIcon,
-  UpcomingIcon,
-  FiltersLabelsIcon,
-  CompletedIcon,
-  TrashIcon,
-  SidebarToggleIcon,
-  SearchIcon,
-  PlusIcon,
-  SyncIcon,
-  PriorityFlagIcon,
-  HashIcon,
-  SubtaskIcon,
-  ChevronIcon,
-  WarningIcon,
-  WorkspaceIcon,
-  ViewOptionsIcon,
-  CheckIcon,
-  SortIcon,
-  DeadlineIcon,
-  GripIcon,
-  MoreHorizontalIcon,
-  EditIcon,
-  DuplicateIcon,
-  MoveToIcon,
-  SunIcon,
-  LoungeIcon,
-  CalendarMonthIcon,
-  BackCaretIcon,
-  InstallAppIcon,
-  UserIcon,
-  UsersIcon,
-  EyeIcon,
-  ShieldIcon,
-  KeyIcon,
-  getProjectColor,
-  PROJECT_COLORS,
-  PROJECT_COLOR_META,
-  PRIORITY_META,
-} from '../icons';
+
 import { IsoDateInput } from './IsoDateInput';
 
 const WEEKDAYS = [

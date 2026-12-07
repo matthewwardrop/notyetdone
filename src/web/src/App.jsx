@@ -1,59 +1,28 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import './App.css';
-import {
-  TaskDbApiClient,
-  DEFAULT_WORKSPACE_ID,
-  DEFAULT_USER_ID,
-} from './api';
-import { MarkdownRenderer } from './Markdown';
+import { TaskDbApiClient } from './api';
+
 import { fractionalIndexBetween } from './fractional';
 import {
   InboxIcon,
   TodayCalendarIcon,
-  UpcomingIcon,
-  FiltersLabelsIcon,
-  CompletedIcon,
-  TrashIcon,
-  SidebarToggleIcon,
-  SearchIcon,
-  PlusIcon,
-  SyncIcon,
   PriorityFlagIcon,
   HashIcon,
-  SubtaskIcon,
-  ChevronIcon,
   WarningIcon,
-  WorkspaceIcon,
-  ViewOptionsIcon,
-  CheckIcon,
-  SortIcon,
   DeadlineIcon,
   GripIcon,
   MoreHorizontalIcon,
-  EditIcon,
-  DuplicateIcon,
-  MoveToIcon,
-  SunIcon,
-  LoungeIcon,
-  CalendarMonthIcon,
-  BackCaretIcon,
-  InstallAppIcon,
-  UserIcon,
-  UsersIcon,
-  EyeIcon,
-  ShieldIcon,
-  KeyIcon,
   getProjectColor,
   PROJECT_COLORS,
-  PROJECT_COLOR_META,
   PRIORITY_META,
 } from './icons';
 
-import { LabelSelectorPopover, formatLocalDate } from './components/LabelSelectorPopover';
+import { formatLocalDate } from './components/LabelSelectorPopover';
 import { IsoDateInput } from './components/IsoDateInput';
 import { TaskContextMenu } from './components/TaskContextMenu';
 import { ProjectContextMenu } from './components/ProjectContextMenu';
 import { FilterContextMenu } from './components/FilterContextMenu';
+import { SidebarNavItem } from './components/SidebarNav';
 import {
   BUILT_IN_VIEW_FILTERS,
   getEffectiveTzOffsetMinutes,
@@ -88,9 +57,9 @@ import { MainContent } from './components/MainContent';
 import { TaskDetailPanel } from './components/TaskDetailPanel';
 import { AuthScreen } from './components/AuthScreen';
 import { FilterModal } from './components/FilterModal';
-import { ProjectModals } from './components/ProjectModals';
-import { SettingsModal } from './components/SettingsModal';
-import { WorkspaceModals } from './components/WorkspaceModals';
+import { LabelModal } from './components/LabelModal';
+import { LabelContextMenu } from './components/LabelContextMenu';
+
 import { AccountModals } from './components/AccountModals';
 import { CustomRecurrenceModal } from './components/CustomRecurrenceModal';
 import { ImportModal } from './components/ImportModal';
@@ -233,6 +202,8 @@ export function App() {
   const [contextMenu, setContextMenu] = useState(null);
   const [projectContextMenu, setProjectContextMenu] = useState(null);
   const [filterContextMenu, setFilterContextMenu] = useState(null);
+  const [labelContextMenu, setLabelContextMenu] = useState(null);
+  const [showLabelModal, setShowLabelModal] = useState(false);
   const [customRecurrenceTask, setCustomRecurrenceTask] = useState(null);
   const [isCompletedSectionCollapsed, setIsCompletedSectionCollapsed] = useState(false);
 
@@ -2291,41 +2262,6 @@ export function App() {
     }
   };
 
-  const handleDuplicateProject = async (project) => {
-    if (!canEditWorkspace) return;
-    try {
-      const newName = `${project.name} (Copy)`;
-      const newDesc = project.description || '';
-      const parentId = project.effectiveParentId || project.parent?.id || null;
-      let created;
-      if (backendMode === 'uniffi') {
-        const res = await fetch(`${bridgeUrl}/api/projects`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: newName,
-            description: newDesc,
-            parentId,
-          }),
-        });
-        created = await res.json();
-      } else {
-        created = await client.createProject(workspaceId, {
-          name: newName,
-          description: newDesc,
-          parentId,
-        });
-      }
-      const origColor = getProjectColor(project.id, projectColors);
-      if (created?.id && origColor) {
-        handleSetProjectColor(created.id, origColor);
-      }
-      loadData();
-    } catch (err) {
-      setErrorMessage(err.message);
-    }
-  };
-
   const handleMoveProject = async (projectId, targetParentId) => {
     if (!canEditWorkspace) return;
     try {
@@ -2349,12 +2285,6 @@ export function App() {
     } catch (err) {
       setErrorMessage(err.message);
     }
-  };
-
-  const handleAddProjectTask = (projectId) => {
-    if (!canEditWorkspace) return;
-    handleNavigate(projectId);
-    setIsAddingTask(true);
   };
 
   const validEditParentCandidates = useMemo(() => {
@@ -2751,6 +2681,41 @@ export function App() {
     return labelName;
   };
 
+  const handleChangeLabelColor = async (lbl, color) => {
+    setWorkspaceLabels((prev) => {
+      const exists = prev.some((l) => l.name.toLowerCase() === lbl.name.toLowerCase());
+      if (exists) {
+        return prev.map((l) =>
+          l.name.toLowerCase() === lbl.name.toLowerCase() ? { ...l, color } : l
+        );
+      }
+      return [...prev, { name: lbl.name, color }];
+    });
+    try {
+      if (backendMode !== 'uniffi') {
+        await client.createLabel(workspaceId, lbl.name, color);
+      }
+    } catch (err) {
+      setErrorMessage(err?.message || 'Failed to update label color');
+    }
+  };
+
+  const handleDeleteLabel = async (lbl) => {
+    setWorkspaceLabels((prev) =>
+      prev.filter((l) => l.name.toLowerCase() !== lbl.name.toLowerCase())
+    );
+    try {
+      if (backendMode !== 'uniffi') {
+        await client.deleteLabel(workspaceId, lbl.name);
+      }
+      if (currentView === `label:${lbl.name}`) {
+        handleNavigate('inbox');
+      }
+    } catch (err) {
+      setErrorMessage(err?.message || 'Failed to delete label');
+    }
+  };
+
   const currentProject = useMemo(() => {
     return projects.find((p) => p.id === currentView);
   }, [projects, currentView]);
@@ -2812,16 +2777,35 @@ export function App() {
 
     return (
       <React.Fragment key={proj.id}>
-        <div
-          className={`nav-item ${isSelected ? 'active' : ''} ${
-            isDragging ? 'is-dragging' : ''
-          } ${isProjectDropTarget ? 'drop-target-project' : ''} ${
-            isDragOver && dragOverTarget.position === 'top' ? 'drop-indicator-top' : ''
-          } ${isDragOver && dragOverTarget.position === 'bottom' ? 'drop-indicator-bottom' : ''} ${
-            isDragOver && dragOverTarget.position === 'inside' ? 'drop-target-inside' : ''
-          }`}
+        <SidebarNavItem
+          icon={<HashIcon size={15} color={getProjectColor(proj.id)} />}
+          label={proj.name}
+          count={count}
+          showZeroCount={true}
+          isActive={isSelected}
+          depth={depth}
+          hasChildren={hasChildren}
+          isCollapsed={isCollapsed}
+          onToggleCollapse={(e) => toggleProjectCollapse(proj.id, e)}
+          collapseTitle={isCollapsed ? 'Expand project' : 'Collapse project'}
+          labelStyle={{ fontWeight: isSelected ? 600 : 500 }}
+          badge={
+            proj.hasCycleConflict ? (
+              <span
+                className="cycle-conflict-tag"
+                title="Cycle detected! Root resolved automatically by CRDT."
+              >
+                <WarningIcon size={10} />
+                cycle
+              </span>
+            ) : null
+          }
+          className={`${isDragging ? 'is-dragging' : ''} ${
+            isProjectDropTarget ? 'drop-target-project' : ''
+          } ${isDragOver && dragOverTarget.position === 'top' ? 'drop-indicator-top' : ''} ${
+            isDragOver && dragOverTarget.position === 'bottom' ? 'drop-indicator-bottom' : ''
+          } ${isDragOver && dragOverTarget.position === 'inside' ? 'drop-target-inside' : ''}`}
           data-drag-project-id={proj.id}
-          style={{ paddingLeft: `${10 + depth * 16}px` }}
           onClick={() => {
             if (touchJustDraggedRef.current) return;
             handleNavigate(proj.id);
@@ -2935,61 +2919,7 @@ export function App() {
             setDraggedItem(null);
             setDragOverTarget(null);
           }}
-        >
-          <div className="nav-item-left">
-            {hasChildren ? (
-              <button
-                className="tree-expander-btn"
-                onClick={(e) => toggleProjectCollapse(proj.id, e)}
-                title={isCollapsed ? 'Expand project' : 'Collapse project'}
-              >
-                <ChevronIcon size={12} expanded={!isCollapsed} />
-              </button>
-            ) : (
-              <span className="tree-expander-placeholder" />
-            )}
-            <HashIcon size={15} color={getProjectColor(proj.id)} />
-            <span
-              style={{
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                fontWeight: isSelected ? 600 : 500,
-              }}
-            >
-              {proj.name}
-            </span>
-            {proj.hasCycleConflict && (
-              <span
-                className="cycle-conflict-tag"
-                title="Cycle detected! Root resolved automatically by CRDT."
-              >
-                <WarningIcon size={10} />
-                cycle
-              </span>
-            )}
-          </div>
-          <div className="nav-item-actions">
-            {count > 0 && <span className="nav-count">{count}</span>}
-            {canEditWorkspace && (
-              <button
-                className="nav-action-btn"
-                title="Project options"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  setProjectContextMenu({
-                    project: proj,
-                    x: rect.left - 180,
-                    y: rect.bottom + 4,
-                  });
-                }}
-              >
-                <MoreHorizontalIcon size={14} />
-              </button>
-            )}
-          </div>
-        </div>
+        />
 
         {hasChildren && !isCollapsed && (
           <div className="project-subtree">
@@ -3939,7 +3869,7 @@ export function App() {
   return (
     <div className="app-container">
       <AppHeader apiToken={apiToken} authStatus={authStatus} backendMode={backendMode} canEditWorkspace={canEditWorkspace} currentUser={currentUser} handleNavigate={handleNavigate} handleOpenWorkspaceMembersModal={handleOpenWorkspaceMembersModal} handleSelectWorkspace={handleSelectWorkspace} handleSync={handleSync} handleToggleSidebar={handleToggleSidebar} isSyncing={isSyncing} isWorkspaceMenuOpen={isWorkspaceMenuOpen} mobileSearchOpen={mobileSearchOpen} onOpenAddTaskModal={() => setShowAddTaskModal(true)} onOpenImportModal={() => setShowImportModal(true)} openAuthModal={openAuthModal} searchQuery={searchQuery} setIsAddingTask={setIsAddingTask} setIsWorkspaceMenuOpen={setIsWorkspaceMenuOpen} setMobileSearchOpen={setMobileSearchOpen} setSearchQuery={handleSearchQueryChange} setShowNewWorkspaceModal={setShowNewWorkspaceModal} setShowSettingsModal={setShowSettingsModal} syncWatermark={syncWatermark} tasks={tasks} workspaceId={workspaceId} workspaceMenuRef={workspaceMenuRef} workspaceMeta={workspaceMeta} workspacesList={workspacesList} />
-      <Sidebar allLabels={allLabels} apiToken={apiToken} authStatus={authStatus} backendMode={backendMode} canEditWorkspace={canEditWorkspace} currentUser={currentUser} currentView={currentView} deletedTasks={deletedTasks} dragOverTarget={dragOverTarget} draggedItem={draggedItem} handleCloseMobileSidebar={handleCloseMobileSidebar} handleMoveProjectToRoot={handleMoveProjectToRoot} handleMoveTaskToProject={handleMoveTaskToProject} handleNavigate={handleNavigate} handleOpenWorkspaceMembersModal={handleOpenWorkspaceMembersModal} handleSelectWorkspace={handleSelectWorkspace} isSidebarWorkspaceOpen={isSidebarWorkspaceOpen} onAddFilter={() => { setEditingFilter(null); setFilterModalInitialQuery(''); setFilterModalError(''); setShowFilterModal(true); }} onFilterContextMenu={setFilterContextMenu} openAuthModal={openAuthModal} projectTree={projectTree} projects={projects} renderProjectNode={renderProjectNode} searchQuery={searchQuery} setDragOverTarget={setDragOverTarget} setDraggedItem={setDraggedItem} setIsSidebarWorkspaceOpen={setIsSidebarWorkspaceOpen} setSearchQuery={handleSearchQueryChange} setShowAddProjectModal={setShowAddProjectModal} setShowNewWorkspaceModal={setShowNewWorkspaceModal} setShowSettingsModal={setShowSettingsModal} sidebarOpen={sidebarOpen} sidebarWorkspaceRef={sidebarWorkspaceRef} syncWatermark={syncWatermark} tasks={tasks} touchJustDraggedRef={touchJustDraggedRef} workspaceFilters={workspaceFilters} viewCounts={viewCounts} workspaceId={workspaceId} workspaceMeta={workspaceMeta} workspacesList={workspacesList} />
+      <Sidebar allLabels={allLabels} apiToken={apiToken} authStatus={authStatus} backendMode={backendMode} canEditWorkspace={canEditWorkspace} currentUser={currentUser} currentView={currentView} deletedTasks={deletedTasks} dragOverTarget={dragOverTarget} draggedItem={draggedItem} handleCloseMobileSidebar={handleCloseMobileSidebar} handleMoveProjectToRoot={handleMoveProjectToRoot} handleMoveTaskToProject={handleMoveTaskToProject} handleNavigate={handleNavigate} handleOpenWorkspaceMembersModal={handleOpenWorkspaceMembersModal} handleSelectWorkspace={handleSelectWorkspace} isSidebarWorkspaceOpen={isSidebarWorkspaceOpen} onAddFilter={() => { setEditingFilter(null); setFilterModalInitialQuery(''); setFilterModalError(''); setShowFilterModal(true); }} onFilterContextMenu={setFilterContextMenu} onAddLabel={() => setShowLabelModal(true)} onLabelContextMenu={setLabelContextMenu} openAuthModal={openAuthModal} projectTree={projectTree} projects={projects} renderProjectNode={renderProjectNode} searchQuery={searchQuery} setDragOverTarget={setDragOverTarget} setDraggedItem={setDraggedItem} setIsSidebarWorkspaceOpen={setIsSidebarWorkspaceOpen} setSearchQuery={handleSearchQueryChange} setShowAddProjectModal={setShowAddProjectModal} setShowNewWorkspaceModal={setShowNewWorkspaceModal} setShowSettingsModal={setShowSettingsModal} sidebarOpen={sidebarOpen} sidebarWorkspaceRef={sidebarWorkspaceRef} syncWatermark={syncWatermark} tasks={tasks} touchJustDraggedRef={touchJustDraggedRef} workspaceFilters={workspaceFilters} viewCounts={viewCounts} workspaceId={workspaceId} workspaceMeta={workspaceMeta} workspacesList={workspacesList} />
       <MainContent activeSavedFilter={activeSavedFilter} allLabels={allLabels} canEditWorkspace={canEditWorkspace} collapsedGroups={collapsedGroups} completedTasksInView={completedTasksInView} currentProject={currentProject} currentView={currentView} deletedTasks={deletedTasks} errorMessage={errorMessage} filterError={filterError} filteredTasks={filteredTasks} groupBy={groupBy} handleCreateTask={handleCreateTask} handleCreateWorkspaceLabel={handleCreateWorkspaceLabel} handleNavigate={handleNavigate} handleRestoreTask={handleRestoreTask} handleToggleNewTaskLabel={handleToggleNewTaskLabel} isAddingTask={isAddingTask} isCompletedSectionCollapsed={isCompletedSectionCollapsed} isNewTaskLabelSelectorOpen={isNewTaskLabelSelectorOpen} isViewMenuOpen={isViewMenuOpen} labelColorMap={labelColorMap} newTaskDesc={newTaskDesc} newTaskLabelSelectorRef={newTaskLabelSelectorRef} newTaskLabelTriggerBtnRef={newTaskLabelTriggerBtnRef} newTaskLabels={newTaskLabels} newTaskPriority={newTaskPriority} newTaskProject={newTaskProject} newTaskTitle={newTaskTitle} onSaveSearchAsFilter={(q) => { setEditingFilter(null); setFilterModalInitialQuery(q); setFilterModalError(''); setShowFilterModal(true); }} projectBreadcrumbs={projectBreadcrumbs} projects={projects} renderTaskItem={renderTaskItem} searchQuery={searchQuery} setErrorMessage={setErrorMessage} setFilterContextMenu={setFilterContextMenu} setIsAddingTask={setIsAddingTask} setIsCompletedSectionCollapsed={setIsCompletedSectionCollapsed} setIsNewTaskLabelSelectorOpen={setIsNewTaskLabelSelectorOpen} setIsViewMenuOpen={setIsViewMenuOpen} setNewTaskDesc={setNewTaskDesc} setNewTaskLabels={setNewTaskLabels} setNewTaskPriority={setNewTaskPriority} setNewTaskProject={setNewTaskProject} setNewTaskTitle={setNewTaskTitle} setProjectContextMenu={setProjectContextMenu} setSearchQuery={handleSearchQueryChange} showCompletedTasks={showCompletedTasks} sortBy={sortBy} sortDirection={sortDirection} taskGroups={taskGroups} tasks={tasks} toggleGroupCollapse={toggleGroupCollapse} toggleShowCompletedTasks={toggleShowCompletedTasks} toggleSortDirection={toggleSortDirection} updateGroupBy={updateGroupBy} updateSortBy={updateSortBy} viewMenuBtnRef={viewMenuBtnRef} viewMenuRef={viewMenuRef} />
       <TaskDetailPanel allLabels={allLabels} apiToken={apiToken} backendMode={backendMode} bridgeUrl={bridgeUrl} canEditWorkspace={canEditWorkspace} canManageWorkspaceMembers={canManageWorkspaceMembers} client={client} closingTimerRef={closingTimerRef} currentUser={currentUser} editProjectColor={editProjectColor} editProjectDesc={editProjectDesc} editProjectName={editProjectName} editProjectParent={editProjectParent} editingProject={editingProject} editingTask={editingTask} fetchWorkspaceMembers={fetchWorkspaceMembers} handleCloseTaskDetail={handleCloseTaskDetail} handleCreateProject={handleCreateProject} handleCreateWorkspace={handleCreateWorkspace} handleCreateWorkspaceLabel={handleCreateWorkspaceLabel} handleDeleteProject={handleDeleteProject} handleDeleteTask={handleDeleteTask} handleInstallClick={handleInstallClick} handleInviteMember={handleInviteMember} handleQuickUpdateTask={handleQuickUpdateTask} handleRemoveMember={handleRemoveMember} handleSaveCustomRecurrence={handleSaveCustomRecurrence} handleSaveDescription={handleSaveDescription} handleToggleComplete={handleToggleComplete} handleToggleTaskLabel={handleToggleTaskLabel} handleUpdateDeadline={handleUpdateDeadline} handleUpdateMemberRole={handleUpdateMemberRole} handleUpdateProject={handleUpdateProject} installPrompt={installPrompt} inviteForm={inviteForm} isClosingTask={isClosingTask} isEditingDesc={isEditingDesc} isInvitingMember={isInvitingMember} isLabelSelectorOpen={isLabelSelectorOpen} isStandalone={isStandalone} labelColorMap={labelColorMap} labelSelectorRef={labelSelectorRef} labelTriggerBtnRef={labelTriggerBtnRef} loadData={loadData} loadingMembers={loadingMembers} memberActionError={memberActionError} memberActionSuccess={memberActionSuccess} newProjectColor={newProjectColor} newProjectDesc={newProjectDesc} newProjectName={newProjectName} newProjectParent={newProjectParent} newWorkspaceName={newWorkspaceName} projects={projects} serverUrl={serverUrl} setApiToken={setApiToken} setBackendMode={setBackendMode} setBridgeUrl={setBridgeUrl} setClosingTask={setClosingTask} setCustomRecurrenceTask={setCustomRecurrenceTask} setEditProjectColor={setEditProjectColor} setEditProjectDesc={setEditProjectDesc} setEditProjectName={setEditProjectName} setEditProjectParent={setEditProjectParent} setEditingProject={setEditingProject} setErrorMessage={setErrorMessage} setInviteForm={setInviteForm} setIsEditingDesc={setIsEditingDesc} setIsLabelSelectorOpen={setIsLabelSelectorOpen} setNewProjectColor={setNewProjectColor} setNewProjectDesc={setNewProjectDesc} setNewProjectName={setNewProjectName} setNewProjectParent={setNewProjectParent} setNewWorkspaceName={setNewWorkspaceName} setServerUrl={setServerUrl} setShowAddProjectModal={setShowAddProjectModal} setShowApiToken={setShowApiToken} setShowNewWorkspaceModal={setShowNewWorkspaceModal} setShowSettingsModal={setShowSettingsModal} setTzOverride={setTzOverride} setShowWorkspaceMembersModal={setShowWorkspaceMembersModal} setTasks={setTasks} setWorkspaceId={setWorkspaceId} showAddProjectModal={showAddProjectModal} showApiToken={showApiToken} showNewWorkspaceModal={showNewWorkspaceModal} showSettingsModal={showSettingsModal} tzOverride={tzOverride} showWorkspaceMembersModal={showWorkspaceMembersModal} tasks={tasks} validEditParentCandidates={validEditParentCandidates} workspaceId={workspaceId} workspaceMembers={workspaceMembers} workspaceMeta={workspaceMeta} workspacesList={workspacesList} />
       {/* Touch Drag & Drop floating ghost preview */}
@@ -4006,6 +3936,10 @@ export function App() {
           menu={projectContextMenu}
           onClose={() => setProjectContextMenu(null)}
           onEdit={handleOpenEditProject}
+          onCreateNested={(parentId) => {
+            setNewProjectParent(parentId);
+            setShowAddProjectModal(true);
+          }}
           onChangeColor={handleSetProjectColor}
           onMoveProject={handleMoveProject}
           onDelete={handleDeleteProject}
@@ -4029,6 +3963,23 @@ export function App() {
           onDelete={handleDeleteFilter}
         />
       )}
+
+      {/* Label Context Menu */}
+      {labelContextMenu && canEditWorkspace && (
+        <LabelContextMenu
+          menu={labelContextMenu}
+          onClose={() => setLabelContextMenu(null)}
+          onChangeColor={handleChangeLabelColor}
+          onDelete={handleDeleteLabel}
+        />
+      )}
+
+      {/* Add Label Modal */}
+      <LabelModal
+        isOpen={showLabelModal}
+        onClose={() => setShowLabelModal(false)}
+        onSave={(name, color) => handleCreateWorkspaceLabel(name, color)}
+      />
 
       {/* Import Modal */}
       <ImportModal

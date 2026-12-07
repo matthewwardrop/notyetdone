@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "vite build",
+    "lint": "eslint src",
     "preview": "vite preview --host 0.0.0.0 --port 5173",
     "start": "node server.mjs"
   },
@@ -15,6 +16,8 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
     "vite": "^6.2.0"
   }
 }

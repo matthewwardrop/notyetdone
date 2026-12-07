@@ -983,6 +983,18 @@ impl GqlWorkspaceMutation {
             .create_workspace_label(actor_id, self.workspace_id, clean, color.as_deref())?)
     }
 
+    async fn delete_label(
+        &self,
+        ctx: &Context<'_>,
+        name: String,
+    ) -> async_graphql::Result<bool> {
+        let state = ctx.data::<AppState>()?;
+        let actor_id = *ctx.data::<Uuid>()?;
+        Ok(state
+            .store
+            .delete_workspace_label(actor_id, self.workspace_id, name.trim())?)
+    }
+
     async fn create_filter(
         &self,
         ctx: &Context<'_>,

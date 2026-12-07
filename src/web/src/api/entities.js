@@ -59,6 +59,18 @@ export function attachMethods(TaskDbApiClient) {
     return res?.workspace?.createLabel;
   },
 
+  async deleteLabel(workspaceId, name) {
+    const mutation = `
+      mutation DeleteLabel($wsId: String!, $name: String!) {
+        workspace(id: $wsId) {
+          deleteLabel(name: $name)
+        }
+      }
+    `;
+    const res = await this.graphql(mutation, { wsId: workspaceId, name });
+    return res?.workspace?.deleteLabel;
+  },
+
   async updateTask(workspaceId, taskId, input) {
     const mutation = `
       mutation UpdateTask($wsId: String!, $taskId: String!, $input: GqlUpdateTaskInput!) {

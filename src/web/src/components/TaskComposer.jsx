@@ -1,11 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   PlusIcon,
-  PriorityFlagIcon,
   HashIcon,
   TodayCalendarIcon,
-  ChevronDownIcon,
-  InboxIcon,
   PRIORITY_META,
 } from '../icons';
 import { LabelSelectorPopover, formatLocalDate } from './LabelSelectorPopover';

@@ -135,21 +135,7 @@ export function FilterContextMenu({
               });
             }}
           >
-            {isCustomColor ? (
-              <CheckIcon size={12} color="#ffffff" />
-            ) : (
-              <span
-                style={{
-                  fontSize: 13,
-                  fontWeight: 700,
-                  color: '#ffffff',
-                  textShadow: '0 1px 2px rgba(0,0,0,0.8)',
-                  lineHeight: 1,
-                }}
-              >
-                +
-              </span>
-            )}
+            {isCustomColor && <CheckIcon size={12} color="#ffffff" />}
           </button>
         </div>
 
