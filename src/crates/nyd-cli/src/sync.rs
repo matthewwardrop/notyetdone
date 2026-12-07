@@ -2,6 +2,8 @@ use futures_util::{SinkExt, StreamExt};
 use nyd_sdk::{NydClient, SyncResult};
 use nyd_core::SyncWireMessage;
 use std::time::Duration;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::header::{HeaderValue, AUTHORIZATION};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use uuid::Uuid;
 
@@ -20,7 +22,15 @@ pub async fn run_sync(
         None => format!("{}/v1/ws/sync", ws_base.trim_end_matches('/')),
     };
 
-    let (mut ws_stream, _) = tokio_tungstenite::connect_async(&ws_url).await?;
+    let mut request = ws_url.into_client_request()?;
+    if let Some(tok) = token {
+        request.headers_mut().insert(
+            AUTHORIZATION,
+            HeaderValue::from_str(&format!("Bearer {tok}"))?,
+        );
+    }
+
+    let (mut ws_stream, _) = tokio_tungstenite::connect_async(request).await?;
 
     let hello = client.build_client_hello(workspace_id)?;
     let (last_seq, dirty_docs) = match &hello {

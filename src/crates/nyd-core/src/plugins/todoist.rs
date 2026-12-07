@@ -817,6 +817,8 @@ impl Importer for TodoistImporter {
             return Err("Input is not valid Todoist JSON data".into());
         }
 
+        ctx.store.begin_batch()?;
+
         // 0. Import Labels & their Todoist colors
         for label in labels {
             let clean = label.name.trim();
@@ -1067,6 +1069,8 @@ impl Importer for TodoistImporter {
                 }
             }
         }
+
+        ctx.store.commit_batch()?;
 
         Ok(ImportResult {
             format: "todoist".to_string(),

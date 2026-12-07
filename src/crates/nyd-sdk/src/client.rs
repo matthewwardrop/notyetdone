@@ -27,6 +27,7 @@ struct ClientInner {
     conn: Connection,
     actor_user_id: Uuid,
     sync_session: PeerSyncSession,
+    batch_depth: usize,
 }
 
 #[derive(uniffi::Object)]
@@ -48,6 +49,7 @@ impl NydClient {
                 conn,
                 actor_user_id: user_id,
                 sync_session: PeerSyncSession::new(),
+                batch_depth: 0,
             }),
         })
     }
@@ -62,6 +64,7 @@ impl NydClient {
                 conn,
                 actor_user_id: user_id,
                 sync_session: PeerSyncSession::new(),
+                batch_depth: 0,
             }),
         })
     }
@@ -73,7 +76,7 @@ impl NydClient {
         let project_id = Uuid::new_v4();
         let now = Utc::now().to_rfc3339();
 
-        let tx = guard.conn.transaction()?;
+        let tx = guard.conn.savepoint()?;
         let last_key: Option<String> = tx
             .query_row(
                 "SELECT sort_key FROM project_index WHERE workspace_id = ?1 ORDER BY sort_key DESC LIMIT 1",
@@ -117,7 +120,7 @@ impl NydClient {
         let project_id = parse_uuid(&input.project_id)?;
         let now = Utc::now().to_rfc3339();
 
-        let tx = guard.conn.transaction()?;
+        let tx = guard.conn.savepoint()?;
         let existing_bytes = load_local_document_bytes(&tx, project_id)?;
         let mut doc = ProjectDocument::from_bytes(&existing_bytes)?;
 
@@ -198,7 +201,7 @@ impl NydClient {
         let task_id = Uuid::new_v4();
         let now = Utc::now().to_rfc3339();
 
-        let tx = guard.conn.transaction()?;
+        let tx = guard.conn.savepoint()?;
         let last_key: Option<String> = match project_id {
             Some(pid) => tx
                 .query_row(
@@ -288,7 +291,7 @@ impl NydClient {
         let task_id = parse_uuid(&input.task_id)?;
         let now = Utc::now().to_rfc3339();
 
-        let tx = guard.conn.transaction()?;
+        let tx = guard.conn.savepoint()?;
         let existing_bytes = load_local_document_bytes(&tx, task_id)?;
         let mut doc = TaskDocument::from_bytes(&existing_bytes)?;
 
@@ -432,7 +435,7 @@ impl NydClient {
         let tid = parse_uuid(&task_id)?;
         let now = Utc::now().to_rfc3339();
 
-        let tx = guard.conn.transaction()?;
+        let tx = guard.conn.savepoint()?;
         let existing_bytes = load_local_document_bytes(&tx, tid)?;
         let mut doc = TaskDocument::from_bytes(&existing_bytes)?;
         doc.splice_description(
@@ -463,7 +466,7 @@ impl NydClient {
         let before_id = parse_opt_uuid(before_task_id.as_deref())?;
         let now = Utc::now().to_rfc3339();
 
-        let tx = guard.conn.transaction()?;
+        let tx = guard.conn.savepoint()?;
         let prev_key = match after_id {
             Some(id) => Some(load_task_sort_key(&tx, id)?),
             None => None,
@@ -497,7 +500,7 @@ impl NydClient {
         let tid = parse_uuid(&task_id)?;
         let now = Utc::now().to_rfc3339();
 
-        let tx = guard.conn.transaction()?;
+        let tx = guard.conn.savepoint()?;
         let existing_bytes = load_local_document_bytes(&tx, tid)?;
         let mut doc = TaskDocument::from_bytes(&existing_bytes)?;
         doc.delete_task(actor_id, reason.as_deref(), &now)?;
@@ -515,7 +518,7 @@ impl NydClient {
         let tid = parse_uuid(&task_id)?;
         let now = Utc::now().to_rfc3339();
 
-        let tx = guard.conn.transaction()?;
+        let tx = guard.conn.savepoint()?;
         let existing_bytes = load_local_document_bytes(&tx, tid)?;
         let mut doc = TaskDocument::from_bytes(&existing_bytes)?;
         doc.restore_task(&now)?;
@@ -871,7 +874,7 @@ impl NydClient {
         let pid = parse_uuid(&project_id)?;
         let now = Utc::now().to_rfc3339();
 
-        let tx = guard.conn.transaction()?;
+        let tx = guard.conn.savepoint()?;
         let existing_bytes = load_local_document_bytes(&tx, pid)?;
         let mut doc = ProjectDocument::from_bytes(&existing_bytes)?;
         doc.delete_project(actor_id, reason.as_deref(), &now)?;
@@ -893,7 +896,7 @@ impl NydClient {
         let pid = parse_uuid(&project_id)?;
         let now = Utc::now().to_rfc3339();
 
-        let tx = guard.conn.transaction()?;
+        let tx = guard.conn.savepoint()?;
         let existing_bytes = load_local_document_bytes(&tx, pid)?;
         let mut doc = ProjectDocument::from_bytes(&existing_bytes)?;
         doc.restore_project(&now)?;
@@ -1169,7 +1172,7 @@ impl NydClient {
 
                 if changed {
                     let bytes = doc.save();
-                    let tx = guard.conn.transaction()?;
+                    let tx = guard.conn.savepoint()?;
                     save_local_document(
                         &tx,
                         *document_id,
@@ -1191,7 +1194,7 @@ impl NydClient {
                     }
                     tx.commit()?;
                 } else {
-                    let tx = guard.conn.transaction()?;
+                    let tx = guard.conn.savepoint()?;
                     if was_dirty && reply.is_none() {
                         tx.execute(
                             "UPDATE local_documents SET dirty = 0 WHERE id = ?1",
@@ -1211,7 +1214,7 @@ impl NydClient {
                 document_id,
                 server_workspace_seq,
             } => {
-                let tx = guard.conn.transaction()?;
+                let tx = guard.conn.savepoint()?;
                 tx.execute(
                     "UPDATE local_documents SET dirty = 0 WHERE id = ?1",
                     params![document_id.to_string()],
@@ -1226,7 +1229,7 @@ impl NydClient {
                 active_documents,
             } => {
                 if active_documents.is_empty() && *server_workspace_seq < (i64::MAX as u64) {
-                    let tx = guard.conn.transaction()?;
+                    let tx = guard.conn.savepoint()?;
                     advance_workspace_seq(&tx, *workspace_id, *server_workspace_seq)?;
                     tx.commit()?;
                 }
@@ -1435,5 +1438,41 @@ impl nyd_core::SyncEntityStore for NydClient {
             sdk_tasks.retain(|t| !t.is_completed && !t.deleted);
         }
         Ok(sdk_tasks.into_iter().map(Into::into).collect())
+    }
+
+    fn begin_batch(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let guard = self.inner.lock().unwrap();
+        let mut guard = guard;
+        if guard.batch_depth == 0 {
+            guard
+                .conn
+                .execute_batch("BEGIN IMMEDIATE;")
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+        }
+        guard.batch_depth += 1;
+        Ok(())
+    }
+
+    fn commit_batch(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let mut guard = self.inner.lock().unwrap();
+        if guard.batch_depth == 0 {
+            return Ok(());
+        }
+        guard.batch_depth -= 1;
+        if guard.batch_depth == 0 {
+            guard
+                .conn
+                .execute_batch("COMMIT;")
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+        }
+        Ok(())
+    }
+
+    fn rollback_batch(&self) {
+        let mut guard = self.inner.lock().unwrap();
+        if guard.batch_depth > 0 {
+            guard.batch_depth = 0;
+            let _ = guard.conn.execute_batch("ROLLBACK;");
+        }
     }
 }

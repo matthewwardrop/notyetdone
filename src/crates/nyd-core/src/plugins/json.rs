@@ -42,6 +42,8 @@ impl Importer for JsonImporter {
 
         let mut project_id_map: HashMap<String, String> = HashMap::new();
 
+        ctx.store.begin_batch()?;
+
         // Check if input is a full JsonWorkspaceExport or raw array of tasks
         if let Ok(export) = serde_json::from_str::<JsonWorkspaceExport>(&raw) {
             // Import projects first
@@ -151,6 +153,8 @@ impl Importer for JsonImporter {
         } else {
             return Err("Input is neither a valid NotYetDone export nor a task JSON array".into());
         }
+
+        ctx.store.commit_batch()?;
 
         Ok(ImportResult {
             format: "json".to_string(),
