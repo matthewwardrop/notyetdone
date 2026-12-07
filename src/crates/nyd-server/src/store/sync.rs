@@ -115,7 +115,7 @@ impl ServerStore {
                 EntityType::Project => "PROJECT_SYNCED",
                 _ => "DOC_SYNCED",
             };
-            self.broadcast_workspace_event(GqlWorkspaceEvent {
+            self.broadcast_workspace_event_debounced(GqlWorkspaceEvent {
                 workspace_id: workspace_id.to_string(),
                 event_type: event_type.into(),
                 entity_id: Some(document_id.to_string()),

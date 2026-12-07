@@ -12,6 +12,10 @@ pub use projection::{
 };
 pub use workspaces::{can_actor_manage_workspace_members_tx, get_member_role_tx};
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
 use uuid::Uuid;
 
 use crate::db::{self, DbConn, DbPool};
@@ -20,9 +24,25 @@ use crate::{
     ServerError,
 };
 
+/// How long a workspace's dirty state must remain stable (quiet) before
+/// a coalesced workspace event is flushed to subscribers.
+pub const EVENT_DEBOUNCE_STABLE_SECS: u64 = 5;
+
+/// Maximum time a dirty workspace can wait before flushing an event even if
+/// updates keep arriving continuously.
+pub const EVENT_DEBOUNCE_MAX_WAIT_SECS: u64 = 30;
+
+struct PendingWorkspaceEvent {
+    latest_event: GqlWorkspaceEvent,
+    first_dirty_at: Instant,
+    last_updated_at: Instant,
+    task_spawned: bool,
+}
+
 pub struct ServerStore {
     pool: DbPool,
     event_tx: tokio::sync::broadcast::Sender<GqlWorkspaceEvent>,
+    dirty_events: Arc<Mutex<HashMap<String, PendingWorkspaceEvent>>>,
 }
 
 impl ServerStore {
@@ -37,7 +57,11 @@ impl ServerStore {
     pub fn open(path_or_url: &str) -> Result<Self, ServerError> {
         let pool = db::open_pool(path_or_url)?;
         let (event_tx, _) = tokio::sync::broadcast::channel(2048);
-        Ok(Self { pool, event_tx })
+        Ok(Self {
+            pool,
+            event_tx,
+            dirty_events: Arc::new(Mutex::new(HashMap::new())),
+        })
     }
 
     pub fn open_in_memory() -> Result<Self, ServerError> {
@@ -46,6 +70,88 @@ impl ServerStore {
 
     pub fn broadcast_workspace_event(&self, event: GqlWorkspaceEvent) {
         let _ = self.event_tx.send(event);
+    }
+
+    /// Record a workspace as dirty and flush a single coalesced event once
+    /// updates have been stable for `EVENT_DEBOUNCE_STABLE_SECS` or after
+    /// `EVENT_DEBOUNCE_MAX_WAIT_SECS` since the first un-flushed update.
+    pub fn broadcast_workspace_event_debounced(&self, event: GqlWorkspaceEvent) {
+        let ws_key = event.workspace_id.clone();
+        let now = Instant::now();
+        let should_spawn = {
+            let mut map = self.dirty_events.lock().unwrap();
+            let entry = map.entry(ws_key.clone()).or_insert_with(|| PendingWorkspaceEvent {
+                latest_event: event.clone(),
+                first_dirty_at: now,
+                last_updated_at: now,
+                task_spawned: false,
+            });
+            entry.latest_event = event;
+            entry.last_updated_at = now;
+            if !entry.task_spawned {
+                entry.task_spawned = true;
+                true
+            } else {
+                false
+            }
+        };
+
+        if !should_spawn {
+            return;
+        }
+
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            // Synchronous / non-Tokio caller: flush immediately
+            if let Some(pending) = self.dirty_events.lock().unwrap().remove(&ws_key) {
+                let _ = self.event_tx.send(pending.latest_event);
+            }
+            return;
+        };
+
+        let dirty_events = Arc::clone(&self.dirty_events);
+        let event_tx = self.event_tx.clone();
+        let stable_dur = Duration::from_secs(EVENT_DEBOUNCE_STABLE_SECS);
+        let max_dur = Duration::from_secs(EVENT_DEBOUNCE_MAX_WAIT_SECS);
+
+        handle.spawn(async move {
+            loop {
+                let next_deadline = {
+                    let map = dirty_events.lock().unwrap();
+                    match map.get(&ws_key) {
+                        Some(entry) => {
+                            let stable_at = entry.last_updated_at + stable_dur;
+                            let max_at = entry.first_dirty_at + max_dur;
+                            stable_at.min(max_at)
+                        }
+                        None => return,
+                    }
+                };
+
+                tokio::time::sleep_until(tokio::time::Instant::from_std(next_deadline)).await;
+
+                let flushed = {
+                    let mut map = dirty_events.lock().unwrap();
+                    let now = Instant::now();
+                    let should_flush = match map.get(&ws_key) {
+                        Some(entry) => {
+                            now >= entry.last_updated_at + stable_dur
+                                || now >= entry.first_dirty_at + max_dur
+                        }
+                        None => return,
+                    };
+                    if should_flush {
+                        map.remove(&ws_key).map(|e| e.latest_event)
+                    } else {
+                        None
+                    }
+                };
+
+                if let Some(ev) = flushed {
+                    let _ = event_tx.send(ev);
+                    return;
+                }
+            }
+        });
     }
 
     pub fn subscribe_workspace_events(&self) -> tokio::sync::broadcast::Receiver<GqlWorkspaceEvent> {
