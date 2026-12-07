@@ -31,7 +31,7 @@
             cargoTestFlags = [ "-p" "nyd-cli" ];
 
             nativeBuildInputs = [ pkgs.pkg-config ];
-            buildInputs = [ pkgs.openssl ]
+            buildInputs = [ pkgs.openssl pkgs.sqlite ]
               ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
                 pkgs.darwin.apple_sdk.frameworks.Security
                 pkgs.darwin.apple_sdk.frameworks.SystemConfiguration
