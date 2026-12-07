@@ -120,6 +120,7 @@
               libpq
               postgresql
               python3
+              ruff
               nodejs
               docker-compose
               podman-compose

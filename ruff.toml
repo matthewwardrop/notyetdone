@@ -1,0 +1,10 @@
+line-length = 120
+exclude = [
+  "examples/python/nyd_sdk.py",
+  "target",
+  "src/web/node_modules",
+]
+
+[lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]

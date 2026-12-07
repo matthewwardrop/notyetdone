@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import datetime
 import fcntl
 import hashlib
 import json
@@ -52,19 +53,20 @@ PYTHON_DIR = Path(__file__).resolve().parent
 if str(PYTHON_DIR) not in sys.path:
     sys.path.insert(0, str(PYTHON_DIR))
 
-import nyd_sdk  # noqa: E402
 from nyd_sdk import (  # noqa: E402
     CreateProjectInput,
     CreateTaskInput,
-    ProjectView,
-    SdkError,
-    SyncResult,
     NydClient,
+    ProjectView,
+    SyncResult,
+    TaskDeadlineView,
+    TaskDueView,
     TaskFilter,
     TaskView,
     UpdateProjectInput,
     UpdateTaskInput,
 )
+
 TaskDbClient = NydClient
 
 DEFAULT_SERVER_URL = os.environ.get("NYD_SERVER_URL") or os.environ.get("TASKDB_SERVER_URL", "http://127.0.0.1:4000")

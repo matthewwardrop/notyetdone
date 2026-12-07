@@ -31,3 +31,6 @@ thiserror.workspace = true
 default = []
 server = ["dep:nyd-server"]
 bundle-ui = ["server", "nyd-server/bundle-ui"]
+
+[lints]
+workspace = true

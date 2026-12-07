@@ -25,10 +25,11 @@ jobs:
           cache: "npm"
           cache-dependency-path: "src/web/package-lock.json"
 
-      - name: Build Web UI
+      - name: Build & Lint Web UI
         working-directory: src/web
         run: |
           npm ci
+          npm run lint
           npm run build
 
       - name: Install system dependencies
@@ -44,6 +45,9 @@ jobs:
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
+
+      - name: Run clippy lints
+        run: cargo clippy --workspace --all-targets
 
       - name: Run workspace tests
         run: cargo test --workspace
