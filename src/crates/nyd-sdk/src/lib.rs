@@ -150,4 +150,72 @@ mod tests {
         assert!(client.delete_saved_filter(ws_id.clone(), saved.id).unwrap());
         assert!(client.list_saved_filters(ws_id).unwrap().is_empty());
     }
+
+    #[test]
+    fn test_legacy_sqlite_schema_migrates_to_v2() {
+        let dir = std::env::temp_dir().join(format!("nyd_sdk_mig_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("legacy.db");
+
+        // Create a pre-versioned (user_version = 0) database missing newer columns
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE project_index (
+                     id TEXT PRIMARY KEY,
+                     workspace_id TEXT NOT NULL,
+                     raw_parent_id TEXT,
+                     effective_parent_id TEXT,
+                     has_cycle_conflict INTEGER NOT NULL DEFAULT 0,
+                     name TEXT NOT NULL,
+                     description TEXT NOT NULL,
+                     status TEXT NOT NULL,
+                     priority INTEGER,
+                     sort_key TEXT NOT NULL,
+                     deleted INTEGER NOT NULL DEFAULT 0
+                 );
+                 CREATE TABLE task_index (
+                     id TEXT PRIMARY KEY,
+                     workspace_id TEXT NOT NULL,
+                     project_id TEXT,
+                     section_id TEXT,
+                     parent_task_id TEXT,
+                     title TEXT NOT NULL,
+                     description TEXT NOT NULL,
+                     status TEXT NOT NULL,
+                     is_completed INTEGER NOT NULL DEFAULT 0,
+                     priority INTEGER,
+                     sort_key TEXT NOT NULL,
+                     deleted INTEGER NOT NULL DEFAULT 0
+                 );",
+            )
+            .unwrap();
+        }
+
+        let actor_id = uuid::Uuid::new_v4().to_string();
+        let client = NydClient::open(db_path.to_str().unwrap().to_string(), actor_id).unwrap();
+        let ws_id = uuid::Uuid::new_v4().to_string();
+        let proj = client
+            .create_project(CreateProjectInput {
+                workspace_id: ws_id.clone(),
+                name: "Migrated".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let task = client
+            .create_task(CreateTaskInput {
+                workspace_id: ws_id,
+                project_id: Some(proj.id),
+                title: "Migrated task".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(task.title, "Migrated task");
+
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let ver: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(ver, 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

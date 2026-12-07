@@ -10,138 +10,214 @@ use crate::types::{
     ProjectView, SavedFilterView, TaskDeadlineView, TaskDueView, TaskDurationView, TaskView,
 };
 
+const CURRENT_SCHEMA_VERSION: i32 = 2;
+
+const MIGRATION_V1_BASE: &str = "
+    CREATE TABLE IF NOT EXISTS workspace_sync_state (
+        workspace_id TEXT PRIMARY KEY,
+        last_seen_workspace_seq INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS local_documents (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        automerge_bytes BLOB NOT NULL,
+        dirty INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_local_docs_ws_dirty
+        ON local_documents(workspace_id, dirty);
+
+    CREATE TABLE IF NOT EXISTS project_index (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        raw_parent_id TEXT,
+        effective_parent_id TEXT,
+        has_cycle_conflict INTEGER NOT NULL DEFAULT 0,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status TEXT NOT NULL,
+        priority INTEGER,
+        sort_key TEXT NOT NULL,
+        foreign_sync_ids_json TEXT NOT NULL DEFAULT '{}',
+        deleted INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS project_tags (
+        project_id TEXT NOT NULL,
+        tag_id TEXT NOT NULL,
+        PRIMARY KEY (project_id, tag_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS task_index (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        project_id TEXT,
+        section_id TEXT,
+        parent_task_id TEXT,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status TEXT NOT NULL,
+        is_completed INTEGER NOT NULL DEFAULT 0,
+        priority INTEGER,
+        sort_key TEXT NOT NULL,
+        day_order INTEGER,
+        is_collapsed INTEGER NOT NULL DEFAULT 0,
+        creator_id TEXT,
+        assignee_id TEXT,
+        assigner_id TEXT,
+        completed_by_id TEXT,
+        start_date TEXT,
+        due_date TEXT,
+        due_json TEXT,
+        deadline_json TEXT,
+        duration_json TEXT,
+        completed_at TEXT,
+        url TEXT,
+        foreign_sync_ids_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL DEFAULT '',
+        deleted INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_task_project_sort
+        ON task_index(workspace_id, project_id, sort_key, id);
+
+    CREATE TABLE IF NOT EXISTS task_tags (
+        task_id TEXT NOT NULL,
+        tag_id TEXT NOT NULL,
+        PRIMARY KEY (task_id, tag_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS task_labels (
+        task_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        PRIMARY KEY (task_id, label)
+    );
+
+    CREATE TABLE IF NOT EXISTS task_assignees (
+        task_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        PRIMARY KEY (task_id, user_id)
+    );
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS task_fts USING fts5(
+        task_id UNINDEXED,
+        title,
+        description
+    );
+
+    CREATE TABLE IF NOT EXISTS entity_foreign_ids (
+        workspace_id TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        service TEXT NOT NULL,
+        foreign_id TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        raw_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, entity_type, service, foreign_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_entity_foreign_ids_lookup
+        ON entity_foreign_ids(workspace_id, entity_type, service, foreign_id);
+
+    CREATE INDEX IF NOT EXISTS idx_entity_foreign_ids_reverse
+        ON entity_foreign_ids(workspace_id, entity_id);
+
+    CREATE TABLE IF NOT EXISTS workspace_filters (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        query TEXT NOT NULL,
+        color TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_workspace_filters_ws
+        ON workspace_filters(workspace_id, created_at);
+
+    DROP TABLE IF EXISTS todoist_import_map;
+";
+
 pub(crate) fn init_sqlite_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
-         PRAGMA foreign_keys = ON;
+         PRAGMA foreign_keys = ON;",
+    )?;
 
-         CREATE TABLE IF NOT EXISTS workspace_sync_state (
-             workspace_id TEXT PRIMARY KEY,
-             last_seen_workspace_seq INTEGER NOT NULL DEFAULT 0
-         );
+    let current_version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if current_version >= CURRENT_SCHEMA_VERSION {
+        return Ok(());
+    }
 
-         CREATE TABLE IF NOT EXISTS local_documents (
-             id TEXT PRIMARY KEY,
-             workspace_id TEXT NOT NULL,
-             entity_type TEXT NOT NULL,
-             automerge_bytes BLOB NOT NULL,
-             dirty INTEGER NOT NULL DEFAULT 1
-         );
+    if current_version < 1 {
+        conn.execute_batch("BEGIN IMMEDIATE;")?;
+        if let Err(e) = conn.execute_batch(MIGRATION_V1_BASE) {
+            let _ = conn.execute_batch("ROLLBACK;");
+            return Err(e);
+        }
+        conn.execute_batch("PRAGMA user_version = 1; COMMIT;")?;
+    }
 
-         CREATE INDEX IF NOT EXISTS idx_local_docs_ws_dirty
-             ON local_documents(workspace_id, dirty);
+    if current_version < 2 {
+        conn.execute_batch("BEGIN IMMEDIATE;")?;
+        let res = (|| -> Result<(), rusqlite::Error> {
+            add_column_if_missing(
+                conn,
+                "project_index",
+                "foreign_sync_ids_json",
+                "TEXT NOT NULL DEFAULT '{}'",
+            )?;
+            for (col, def) in [
+                ("day_order", "INTEGER"),
+                ("is_collapsed", "INTEGER NOT NULL DEFAULT 0"),
+                ("creator_id", "TEXT"),
+                ("assignee_id", "TEXT"),
+                ("assigner_id", "TEXT"),
+                ("completed_by_id", "TEXT"),
+                ("start_date", "TEXT"),
+                ("due_date", "TEXT"),
+                ("due_json", "TEXT"),
+                ("deadline_json", "TEXT"),
+                ("duration_json", "TEXT"),
+                ("completed_at", "TEXT"),
+                ("url", "TEXT"),
+                ("foreign_sync_ids_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("created_at", "TEXT NOT NULL DEFAULT ''"),
+                ("updated_at", "TEXT NOT NULL DEFAULT ''"),
+            ] {
+                add_column_if_missing(conn, "task_index", col, def)?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = res {
+            let _ = conn.execute_batch("ROLLBACK;");
+            return Err(e);
+        }
+        conn.execute_batch("PRAGMA user_version = 2; COMMIT;")?;
+    }
 
-         CREATE TABLE IF NOT EXISTS project_index (
-             id TEXT PRIMARY KEY,
-             workspace_id TEXT NOT NULL,
-             raw_parent_id TEXT,
-             effective_parent_id TEXT,
-             has_cycle_conflict INTEGER NOT NULL DEFAULT 0,
-             name TEXT NOT NULL,
-             description TEXT NOT NULL,
-             status TEXT NOT NULL,
-             priority INTEGER,
-             sort_key TEXT NOT NULL,
-             foreign_sync_ids_json TEXT NOT NULL DEFAULT '{}',
-             deleted INTEGER NOT NULL DEFAULT 0
-         );
+    Ok(())
+}
 
-         CREATE TABLE IF NOT EXISTS project_tags (
-             project_id TEXT NOT NULL,
-             tag_id TEXT NOT NULL,
-             PRIMARY KEY (project_id, tag_id)
-         );
-
-         CREATE TABLE IF NOT EXISTS task_index (
-             id TEXT PRIMARY KEY,
-             workspace_id TEXT NOT NULL,
-             project_id TEXT,
-             section_id TEXT,
-             parent_task_id TEXT,
-             title TEXT NOT NULL,
-             description TEXT NOT NULL,
-             status TEXT NOT NULL,
-             is_completed INTEGER NOT NULL DEFAULT 0,
-             priority INTEGER,
-             sort_key TEXT NOT NULL,
-             day_order INTEGER,
-             is_collapsed INTEGER NOT NULL DEFAULT 0,
-             creator_id TEXT,
-             assignee_id TEXT,
-             assigner_id TEXT,
-             completed_by_id TEXT,
-             start_date TEXT,
-             due_date TEXT,
-             due_json TEXT,
-             deadline_json TEXT,
-             duration_json TEXT,
-             completed_at TEXT,
-             url TEXT,
-             foreign_sync_ids_json TEXT NOT NULL DEFAULT '{}',
-             created_at TEXT NOT NULL DEFAULT '',
-             updated_at TEXT NOT NULL DEFAULT '',
-             deleted INTEGER NOT NULL DEFAULT 0
-         );
-
-         CREATE INDEX IF NOT EXISTS idx_task_project_sort
-             ON task_index(workspace_id, project_id, sort_key, id);
-
-         CREATE TABLE IF NOT EXISTS task_tags (
-             task_id TEXT NOT NULL,
-             tag_id TEXT NOT NULL,
-             PRIMARY KEY (task_id, tag_id)
-         );
-
-         CREATE TABLE IF NOT EXISTS task_labels (
-             task_id TEXT NOT NULL,
-             label TEXT NOT NULL,
-             PRIMARY KEY (task_id, label)
-         );
-
-         CREATE TABLE IF NOT EXISTS task_assignees (
-             task_id TEXT NOT NULL,
-             user_id TEXT NOT NULL,
-             PRIMARY KEY (task_id, user_id)
-         );
-
-         CREATE VIRTUAL TABLE IF NOT EXISTS task_fts USING fts5(
-             task_id UNINDEXED,
-             title,
-             description
-         );
-
-         CREATE TABLE IF NOT EXISTS entity_foreign_ids (
-             workspace_id TEXT NOT NULL,
-             entity_type TEXT NOT NULL,
-             service TEXT NOT NULL,
-             foreign_id TEXT NOT NULL,
-             entity_id TEXT NOT NULL,
-             raw_json TEXT NOT NULL,
-             updated_at TEXT NOT NULL,
-             PRIMARY KEY (workspace_id, entity_type, service, foreign_id)
-         );
-
-         CREATE INDEX IF NOT EXISTS idx_entity_foreign_ids_lookup 
-             ON entity_foreign_ids(workspace_id, entity_type, service, foreign_id);
-
-         CREATE INDEX IF NOT EXISTS idx_entity_foreign_ids_reverse 
-             ON entity_foreign_ids(workspace_id, entity_id);
-
-         CREATE TABLE IF NOT EXISTS workspace_filters (
-             id TEXT PRIMARY KEY,
-             workspace_id TEXT NOT NULL,
-             name TEXT NOT NULL,
-             query TEXT NOT NULL,
-             color TEXT,
-             created_at TEXT NOT NULL,
-             updated_at TEXT NOT NULL
-         );
-
-         CREATE INDEX IF NOT EXISTS idx_workspace_filters_ws
-             ON workspace_filters(workspace_id, created_at);
-
-         DROP TABLE IF EXISTS todoist_import_map;",
-    )
+fn add_column_if_missing(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    col_def: &str,
+) -> Result<(), rusqlite::Error> {
+    let pragma = format!("PRAGMA table_info({table})");
+    let mut stmt = conn.prepare(&pragma)?;
+    let existing: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !existing.iter().any(|c| c == column) {
+        let alter = format!("ALTER TABLE {table} ADD COLUMN {column} {col_def}");
+        conn.execute(&alter, [])?;
+    }
+    Ok(())
 }
 
 pub(crate) fn save_local_document(
