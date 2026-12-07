@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from './Modal';
-import { CheckIcon, PROJECT_COLORS, PROJECT_COLOR_META } from '../icons';
+import { PROJECT_COLORS } from '../icons';
+import { ColorSelector } from './ColorPicker';
 
 export function FilterModal({
   isOpen,
@@ -111,55 +112,13 @@ export function FilterModal({
           <label style={{ display: 'block', fontSize: 13, fontWeight: 500, marginBottom: 6 }}>
             Color
           </label>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            {PROJECT_COLORS.map((c) => {
-              const isSelected = color.toLowerCase() === c.toLowerCase();
-              const meta = PROJECT_COLOR_META.find(
-                (m) => m.color.toLowerCase() === c.toLowerCase()
-              );
-              return (
-                <button
-                  key={c}
-                  type="button"
-                  className={`context-color-btn ${isSelected ? 'active' : ''}`}
-                  style={{ backgroundColor: c, width: 26, height: 26 }}
-                  title={meta?.name || c}
-                  onClick={() => setColor(c)}
-                >
-                  {isSelected && <CheckIcon size={14} color="#ffffff" />}
-                </button>
-              );
-            })}
-
-            {/* Custom color selector dot */}
-            <label
-              className={`context-color-btn custom-color-btn ${
-                !PROJECT_COLORS.some((c) => c.toLowerCase() === color.toLowerCase())
-                  ? 'active'
-                  : ''
-              }`}
-              style={
-                !PROJECT_COLORS.some((c) => c.toLowerCase() === color.toLowerCase())
-                  ? { backgroundColor: color, width: 26, height: 26 }
-                  : { width: 26, height: 26 }
-              }
-              title="Custom color selector"
-            >
-              <input
-                type="color"
-                value={
-                  color.startsWith('#') && color.length === 7
-                    ? color
-                    : '#7c3aed'
-                }
-                onChange={(e) => setColor(e.target.value)}
-                style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
-              />
-              {!PROJECT_COLORS.some((c) => c.toLowerCase() === color.toLowerCase()) && (
-                <CheckIcon size={14} color="#ffffff" />
-              )}
-            </label>
-          </div>
+          <ColorSelector
+            color={color}
+            size={26}
+            onSelectPreset={setColor}
+            onChangeCustom={setColor}
+            applyTitle="Done"
+          />
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>

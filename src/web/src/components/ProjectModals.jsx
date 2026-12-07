@@ -1,6 +1,6 @@
 import React from 'react';
 import { Modal } from './Modal';
-import { CheckIcon, PROJECT_COLORS, PROJECT_COLOR_META } from '../icons';
+import { ColorSelector } from './ColorPicker';
 
 export function ProjectModals({
   editProjectColor,
@@ -108,55 +108,13 @@ export function ProjectModals({
                 <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 8 }}>
                   Color
                 </label>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {PROJECT_COLORS.map((c) => {
-                    const isSelected = newProjectColor.toLowerCase() === c.toLowerCase();
-                    const meta = PROJECT_COLOR_META.find(
-                      (m) => m.color.toLowerCase() === c.toLowerCase()
-                    );
-                    return (
-                      <button
-                        key={c}
-                        type="button"
-                        className={`context-color-btn ${isSelected ? 'active' : ''}`}
-                        style={{ backgroundColor: c, width: 26, height: 26 }}
-                        title={meta?.name || c}
-                        onClick={() => setNewProjectColor(c)}
-                      >
-                        {isSelected && <CheckIcon size={14} color="#ffffff" />}
-                      </button>
-                    );
-                  })}
-
-                  {/* Custom color selector dot */}
-                  <label
-                    className={`context-color-btn custom-color-btn ${
-                      !PROJECT_COLORS.some((c) => c.toLowerCase() === newProjectColor.toLowerCase())
-                        ? 'active'
-                        : ''
-                    }`}
-                    style={
-                      !PROJECT_COLORS.some((c) => c.toLowerCase() === newProjectColor.toLowerCase())
-                        ? { backgroundColor: newProjectColor, width: 26, height: 26 }
-                        : { width: 26, height: 26 }
-                    }
-                    title="Custom color selector"
-                  >
-                    <input
-                      type="color"
-                      value={
-                        newProjectColor.startsWith('#') && newProjectColor.length === 7
-                          ? newProjectColor
-                          : '#7c3aed'
-                      }
-                      onChange={(e) => setNewProjectColor(e.target.value)}
-                      style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
-                    />
-                    {!PROJECT_COLORS.some((c) => c.toLowerCase() === newProjectColor.toLowerCase()) && (
-                      <CheckIcon size={14} color="#ffffff" />
-                    )}
-                  </label>
-                </div>
+                <ColorSelector
+                  color={newProjectColor}
+                  size={26}
+                  onSelectPreset={setNewProjectColor}
+                  onChangeCustom={setNewProjectColor}
+                  applyTitle="Done"
+                />
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
@@ -251,55 +209,13 @@ export function ProjectModals({
                 <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 8 }}>
                   Color
                 </label>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {PROJECT_COLORS.map((c) => {
-                    const isSelected = editProjectColor.toLowerCase() === c.toLowerCase();
-                    const meta = PROJECT_COLOR_META.find(
-                      (m) => m.color.toLowerCase() === c.toLowerCase()
-                    );
-                    return (
-                      <button
-                        key={c}
-                        type="button"
-                        className={`context-color-btn ${isSelected ? 'active' : ''}`}
-                        style={{ backgroundColor: c, width: 26, height: 26 }}
-                        title={meta?.name || c}
-                        onClick={() => setEditProjectColor(c)}
-                      >
-                        {isSelected && <CheckIcon size={14} color="#ffffff" />}
-                      </button>
-                    );
-                  })}
-
-                  {/* Custom color selector dot */}
-                  <label
-                    className={`context-color-btn custom-color-btn ${
-                      !PROJECT_COLORS.some((c) => c.toLowerCase() === editProjectColor.toLowerCase())
-                        ? 'active'
-                        : ''
-                    }`}
-                    style={
-                      !PROJECT_COLORS.some((c) => c.toLowerCase() === editProjectColor.toLowerCase())
-                        ? { backgroundColor: editProjectColor, width: 26, height: 26 }
-                        : { width: 26, height: 26 }
-                    }
-                    title="Custom color selector"
-                  >
-                    <input
-                      type="color"
-                      value={
-                        editProjectColor.startsWith('#') && editProjectColor.length === 7
-                          ? editProjectColor
-                          : '#7c3aed'
-                      }
-                      onChange={(e) => setEditProjectColor(e.target.value)}
-                      style={{ position: 'absolute', opacity: 0, width: 0, height: 0, pointerEvents: 'none' }}
-                    />
-                    {!PROJECT_COLORS.some((c) => c.toLowerCase() === editProjectColor.toLowerCase()) && (
-                      <CheckIcon size={14} color="#ffffff" />
-                    )}
-                  </label>
-                </div>
+                <ColorSelector
+                  color={editProjectColor}
+                  size={26}
+                  onSelectPreset={setEditProjectColor}
+                  onChangeCustom={setEditProjectColor}
+                  applyTitle="Done"
+                />
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

@@ -1,11 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  CheckIcon,
   EditIcon,
   TrashIcon,
-  PROJECT_COLORS,
-  PROJECT_COLOR_META,
 } from '../icons';
+import { ColorSelector } from './ColorPicker';
 
 export function FilterContextMenu({
   menu,
@@ -15,18 +13,11 @@ export function FilterContextMenu({
   onDelete,
 }) {
   const menuRef = useRef(null);
-  const colorInputRef = useRef(null);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [coords, setCoords] = useState({ x: menu.x, y: menu.y });
 
   const filter = menu.filter;
   const currentColor = filter.color || '#eb8909';
-  const [customHex, setCustomHex] = useState(currentColor);
-
-  const isPresetColor = PROJECT_COLORS.some(
-    (c) => c.toLowerCase() === currentColor.toLowerCase()
-  );
-  const isCustomColor = !isPresetColor;
 
   useEffect(() => {
     if (!menuRef.current) return;
@@ -82,120 +73,19 @@ export function FilterContextMenu({
         <div className="context-menu-divider" />
 
         <div className="context-menu-section-title">Color</div>
-        <div className="context-menu-color-row">
-          {PROJECT_COLORS.map((c) => {
-            const isSelected = currentColor.toLowerCase() === c.toLowerCase();
-            const meta = PROJECT_COLOR_META.find(
-              (m) => m.color.toLowerCase() === c.toLowerCase()
-            );
-            return (
-              <button
-                key={c}
-                className={`context-color-btn ${isSelected ? 'active' : ''}`}
-                style={{ backgroundColor: c }}
-                title={meta?.name || c}
-                onClick={() => {
-                  onChangeColor(filter, c);
-                  onClose();
-                }}
-              >
-                {isSelected && <CheckIcon size={12} color="#ffffff" />}
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            className={`context-color-btn custom-color-btn ${
-              isCustomColor || showColorPicker ? 'active' : ''
-            }`}
-            style={
-              isCustomColor
-                ? { backgroundColor: currentColor, background: currentColor }
-                : {}
-            }
-            title={isCustomColor ? `Custom color (${currentColor})` : 'Choose custom color...'}
-            onClick={() => {
-              setShowColorPicker((prev) => {
-                const next = !prev;
-                if (next) {
-                  setTimeout(() => {
-                    if (colorInputRef.current) {
-                      if (typeof colorInputRef.current.showPicker === 'function') {
-                        try {
-                          colorInputRef.current.showPicker();
-                        } catch {}
-                      } else {
-                        colorInputRef.current.click();
-                      }
-                    }
-                  }, 50);
-                }
-                return next;
-              });
-            }}
-          >
-            {isCustomColor && <CheckIcon size={12} color="#ffffff" />}
-          </button>
-        </div>
-
-        {showColorPicker && (
-          <div className="context-color-picker-wrap">
-            <input
-              ref={colorInputRef}
-              type="color"
-              className="context-color-native-input"
-              value={
-                customHex.startsWith('#') && customHex.length === 7
-                  ? customHex
-                  : currentColor.startsWith('#') && currentColor.length === 7
-                  ? currentColor
-                  : '#7c3aed'
-              }
-              onChange={(e) => {
-                const val = e.target.value;
-                setCustomHex(val);
-                onChangeColor(filter, val);
-                onClose();
-              }}
-              title="Click to open color selector"
-            />
-            <input
-              type="text"
-              className="context-color-hex-input"
-              placeholder="#RRGGBB"
-              value={customHex}
-              maxLength={7}
-              autoFocus
-              onChange={(e) => setCustomHex(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  if (/^#?[0-9a-fA-F]{6}$/.test(customHex)) {
-                    const hex = customHex.startsWith('#') ? customHex : `#${customHex}`;
-                    onChangeColor(filter, hex);
-                    onClose();
-                  }
-                }
-              }}
-            />
-            <button
-              type="button"
-              className="context-date-apply-btn"
-              title="Apply color (Enter)"
-              disabled={!/^#?[0-9a-fA-F]{6}$/.test(customHex)}
-              onClick={() => {
-                if (/^#?[0-9a-fA-F]{6}$/.test(customHex)) {
-                  const hex = customHex.startsWith('#') ? customHex : `#${customHex}`;
-                  onChangeColor(filter, hex);
-                  onClose();
-                }
-              }}
-            >
-              ✓
-            </button>
-          </div>
-        )}
+        <ColorSelector
+          color={currentColor}
+          isPickerOpen={showColorPicker}
+          onTogglePicker={setShowColorPicker}
+          onSelectPreset={(c) => {
+            onChangeColor(filter, c);
+            onClose();
+          }}
+          onApplyCustom={(hex) => {
+            onChangeColor(filter, hex);
+            onClose();
+          }}
+        />
 
         <div className="context-menu-divider" />
 
