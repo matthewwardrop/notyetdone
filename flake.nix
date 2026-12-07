@@ -20,7 +20,7 @@
         {
           nyd = pkgs.rustPlatform.buildRustPackage {
             pname = "nyd";
-            version = "0.2.0";
+            version = "0.2.1";
             src = ./.;
 
             cargoLock = {
@@ -47,7 +47,7 @@
 
           nyd-server = pkgs.rustPlatform.buildRustPackage {
             pname = "nyd-server";
-            version = "0.2.0";
+            version = "0.2.1";
             src = ./.;
 
             cargoLock = {
