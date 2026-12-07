@@ -45,6 +45,7 @@ import { TaskComposer } from './TaskComposer';
 
 export function MainContent({
   allLabels,
+  activeSavedFilter = null,
   canEditWorkspace,
   collapsedGroups,
   completedTasksInView,
@@ -52,7 +53,11 @@ export function MainContent({
   currentView,
   deletedTasks,
   errorMessage,
+  filterError = '',
   filteredTasks,
+  onSaveSearchAsFilter,
+  searchQuery = '',
+  setSearchQuery,
   groupBy,
   handleCreateTask,
   handleCreateWorkspaceLabel,
@@ -84,6 +89,7 @@ export function MainContent({
   setNewTaskPriority,
   setNewTaskProject,
   setNewTaskTitle,
+  setFilterContextMenu,
   setProjectContextMenu,
   showCompletedTasks,
   sortBy,
@@ -127,6 +133,20 @@ export function MainContent({
           )}
 
           {/* View Title */}
+          {filterError && (
+            <div
+              style={{
+                background: '#fef3c7',
+                color: '#92400e',
+                padding: '8px 14px',
+                borderRadius: 6,
+                marginBottom: 16,
+                fontSize: 13,
+              }}
+            >
+              Filter syntax error: {filterError}
+            </div>
+          )}
           <div className="view-header">
             <div className="view-header-row">
               <div className="view-header-left">
@@ -161,6 +181,12 @@ export function MainContent({
                   </div>
                 )}
                 <h1 className="view-title">
+                  {currentView === 'search' && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <SearchIcon size={22} />
+                      <span>Search</span>
+                    </span>
+                  )}
                   {currentView === 'inbox' && 'Inbox'}
                   {currentView === 'today' && 'Today'}
                   {currentView === 'upcoming' && 'Upcoming'}
@@ -173,6 +199,15 @@ export function MainContent({
                         color={labelColorMap[currentView.replace('label:', '').toLowerCase()] || '#eb8909'}
                       />
                       <span>@{currentView.replace('label:', '')}</span>
+                    </span>
+                  )}
+                  {currentView.startsWith('filter:') && activeSavedFilter && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <FiltersLabelsIcon
+                        size={22}
+                        color={activeSavedFilter.color || '#eb8909'}
+                      />
+                      <span>{activeSavedFilter.name}</span>
                     </span>
                   )}
                   {currentProject && (
@@ -195,16 +230,31 @@ export function MainContent({
                 <div className="view-subtitle">
                   {currentView === 'trash'
                     ? `${deletedTasks.length} deleted task${deletedTasks.length === 1 ? '' : 's'}`
+                    : currentView === 'search' && !searchQuery.trim()
+                    ? 'Enter a filter query to search tasks across your workspace'
                     : `${filteredTasks.length} task${filteredTasks.length === 1 ? '' : 's'}${
                         showCompletedTasks && completedTasksInView.length > 0
                           ? ` (${completedTasksInView.length} completed)`
                           : ''
-                      }${currentProject?.description ? ` — ${currentProject.description}` : ''}`}
+                      }${currentProject?.description ? ` — ${currentProject.description}` : ''}${
+                        activeSavedFilter ? ` — ${activeSavedFilter.query}` : ''
+                      }`}
                 </div>
               </div>
 
               {currentView !== 'trash' && (
                 <div className="view-header-right">
+                  {searchQuery.trim() && canEditWorkspace && onSaveSearchAsFilter && (
+                    <button
+                      type="button"
+                      className="view-options-btn"
+                      title="Save current search as a filter"
+                      onClick={() => onSaveSearchAsFilter(searchQuery.trim())}
+                    >
+                      <FiltersLabelsIcon size={14} />
+                      <span>Save Filter</span>
+                    </button>
+                  )}
                   {currentProject && canEditWorkspace && (
                     <button
                       className="view-options-btn"
@@ -214,6 +264,23 @@ export function MainContent({
                         const rect = e.currentTarget.getBoundingClientRect();
                         setProjectContextMenu({
                           project: currentProject,
+                          x: rect.left - 180,
+                          y: rect.bottom + 4,
+                        });
+                      }}
+                    >
+                      <MoreHorizontalIcon size={15} />
+                    </button>
+                  )}
+                  {activeSavedFilter && canEditWorkspace && setFilterContextMenu && (
+                    <button
+                      className="view-options-btn"
+                      title="Filter options"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        setFilterContextMenu({
+                          filter: activeSavedFilter,
                           x: rect.left - 180,
                           y: rect.bottom + 4,
                         });
@@ -408,6 +475,39 @@ export function MainContent({
             </div>
           ) : (
             <>
+              {currentView === 'search' && (
+                <div style={{ marginBottom: 20 }}>
+                  <div className="search-view-box">
+                    <SearchIcon size={16} color="var(--text-muted)" />
+                    <input
+                      type="text"
+                      className="search-view-input"
+                      placeholder="Filter tasks... (e.g. ##Engineering & (@urgent | p1) & !complete)"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery && setSearchQuery(e.target.value)}
+                      autoFocus
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        className="search-view-clear-btn"
+                        title="Clear search"
+                        onClick={() => setSearchQuery && setSearchQuery('')}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 8 }}>
+                    Supports <code>&amp;</code>, <code>|</code>, <code>!</code>, <code>()</code>,{' '}
+                    <code>#project</code>, <code>##project</code>, <code>@label</code>,{' '}
+                    <code>p1</code>–<code>p4</code>, <code>!due</code>,{' '}
+                    <code>created before: -4 hours</code>, <code>today at 3pm</code>, and text search.
+                    Completed tasks are hidden by default unless you include <code>complete</code>.
+                  </div>
+                </div>
+              )}
+
               <div className="task-list">
             {taskGroups.map((group) => {
               const isGroupCollapsed = Boolean(collapsedGroups[group.key]);
@@ -461,13 +561,17 @@ export function MainContent({
                   fontSize: 14,
                 }}
               >
-                No tasks here right now. Click "Add task" below to create one!
+                {currentView === 'search' && !searchQuery.trim()
+                  ? 'Enter a filter query above to search tasks.'
+                  : currentView.startsWith('filter:') || currentView === 'search' || searchQuery.trim()
+                  ? 'No tasks match this filter.'
+                  : 'No tasks here right now. Click "Add task" below to create one!'}
               </div>
             )}
           </div>
 
-          {/* Quick Add Task Section */}
-          {canEditWorkspace ? (
+          {/* Quick Add Task Section (hidden in filtered/search views) */}
+          {!currentView.startsWith('filter:') && currentView !== 'search' && !searchQuery.trim() && (canEditWorkspace ? (
             isAddingTask ? (
               <TaskComposer
                 mode="inline"
@@ -515,7 +619,7 @@ export function MainContent({
               <EyeIcon size={16} />
               <span>You have view-only access to this workspace.</span>
             </div>
-          )}
+          ))}
 
           {/* Completed items section below all the tasks and the "Add Task" button */}
           {showCompletedTasks && currentView !== 'completed' && completedTasksInView.length > 0 && (

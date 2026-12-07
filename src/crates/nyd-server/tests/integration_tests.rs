@@ -1696,3 +1696,117 @@ async fn test_foreign_sync_ids_indexing_and_rest_import_export() {
         .unwrap();
     assert_eq!(found_at, Some(task_uuid.to_string()));
 }
+
+#[tokio::test]
+async fn test_rich_task_filtering_and_saved_filters_rest_and_graphql() {
+    let store = Arc::new(ServerStore::open_in_memory().unwrap());
+    let app_state = AppState::new(store.clone());
+    let router = build_router(app_state);
+
+    // 1. Register user
+    let reg_req = Request::builder()
+        .method("POST")
+        .uri("/v1/auth/register")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::json!({
+                "username": "filter_tester",
+                "display_name": "Filter Tester"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let reg_resp = router.clone().oneshot(reg_req).await.unwrap();
+    assert_eq!(reg_resp.status(), StatusCode::OK);
+    let reg_bytes = axum::body::to_bytes(reg_resp.into_body(), usize::MAX).await.unwrap();
+    let reg: RegisteredUserResponse = serde_json::from_slice(&reg_bytes).unwrap();
+    let auth_header = format!("Bearer {}", reg.api_token);
+    let ws_id = Uuid::parse_str(&reg.default_workspace.id).unwrap();
+    let user_id = Uuid::parse_str(&reg.user.id).unwrap();
+
+    // 2. Create parent + child projects & tasks
+    let p_root = store
+        .command_create_project(user_id, ws_id, "Engineering", "", None)
+        .unwrap();
+    let p_child = store
+        .command_create_project(user_id, ws_id, "Backend", "", Some(Uuid::parse_str(&p_root.id).unwrap()))
+        .unwrap();
+
+    let t1 = store
+        .command_create_task(user_id, ws_id, Some(Uuid::parse_str(&p_root.id).unwrap()), "Fix login", "Auth bug", Some(1))
+        .unwrap();
+    store
+        .command_update_task(
+            user_id,
+            nyd_core::UpdateTaskInput {
+                workspace_id: ws_id.to_string(),
+                task_id: t1.id.clone(),
+                add_labels: vec!["urgent".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    let _t2 = store
+        .command_create_task(user_id, ws_id, Some(Uuid::parse_str(&p_child.id).unwrap()), "Write migration", "SQLite schema", Some(2))
+        .unwrap();
+
+    // 3. REST GET /v1/workspaces/:ws_id/tasks?filter=##Engineering & !@urgent
+    let rest_req = Request::builder()
+        .method("GET")
+        .uri(format!("/v1/workspaces/{}/tasks?filter=%23%23Engineering%20%26%20!%40urgent", ws_id))
+        .header("authorization", &auth_header)
+        .body(Body::empty())
+        .unwrap();
+    let rest_resp = router.clone().oneshot(rest_req).await.unwrap();
+    assert_eq!(rest_resp.status(), StatusCode::OK);
+    let rest_bytes = axum::body::to_bytes(rest_resp.into_body(), usize::MAX).await.unwrap();
+    let rest_tasks: Vec<nyd_core::TaskView> = serde_json::from_slice(&rest_bytes).unwrap();
+    assert_eq!(rest_tasks.len(), 1);
+    assert_eq!(rest_tasks[0].title, "Write migration");
+
+    // 4. REST Saved Filters CRUD
+    let create_flt_req = Request::builder()
+        .method("POST")
+        .uri(format!("/v1/workspaces/{}/filters", ws_id))
+        .header("authorization", &auth_header)
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::json!({
+                "name": "Urgent Eng",
+                "query": "##Engineering & @urgent",
+                "color": "#ef4444"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let create_flt_resp = router.clone().oneshot(create_flt_req).await.unwrap();
+    assert_eq!(create_flt_resp.status(), StatusCode::CREATED);
+    let flt_bytes = axum::body::to_bytes(create_flt_resp.into_body(), usize::MAX).await.unwrap();
+    let flt_json: serde_json::Value = serde_json::from_slice(&flt_bytes).unwrap();
+    let flt_id = flt_json["id"].as_str().unwrap().to_string();
+
+    // 5. GraphQL workspace { filters, tasks(filter: "...") }
+    let gql_req = Request::builder()
+        .method("POST")
+        .uri("/v1/graphql")
+        .header("authorization", &auth_header)
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::json!({
+                "query": format!(
+                    r###"query {{ workspace(id: "{}") {{ filters {{ id name query }} tasks(filter: "##Engineering & @urgent") {{ nodes {{ title }} }} }} }}"###,
+                    ws_id
+                )
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let gql_resp = router.clone().oneshot(gql_req).await.unwrap();
+    assert_eq!(gql_resp.status(), StatusCode::OK);
+    let gql_bytes = axum::body::to_bytes(gql_resp.into_body(), usize::MAX).await.unwrap();
+    let gql_json: serde_json::Value = serde_json::from_slice(&gql_bytes).unwrap();
+    assert_eq!(gql_json["data"]["workspace"]["filters"][0]["id"], flt_id);
+    assert_eq!(gql_json["data"]["workspace"]["tasks"]["nodes"].as_array().unwrap().len(), 1);
+    assert_eq!(gql_json["data"]["workspace"]["tasks"]["nodes"][0]["title"], "Fix login");
+}

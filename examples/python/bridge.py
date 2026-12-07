@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import sys
+import urllib.parse
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -56,8 +57,20 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 'dirtyCount': self.client.dirty_count(),
             })
         elif url in ('/api/tasks', '/tasks'):
-            tasks = [self._task_dict(t) for t in self.client.list_tasks()]
-            return self._send_json(200, tasks)
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            filter_expr = (qs.get('filter') or [None])[0]
+            try:
+                if filter_expr and filter_expr.strip():
+                    tasks = [self._task_dict(t) for t in self.client.filter_tasks(filter_expr)]
+                else:
+                    tasks = [self._task_dict(t) for t in self.client.list_tasks()]
+                return self._send_json(200, tasks)
+            except Exception as exc:
+                return self._send_json(400, {'error': str(exc)})
+        elif url in ('/api/filters', '/filters'):
+            filters = [self._filter_dict(f) for f in self.client.list_saved_filters()]
+            return self._send_json(200, filters)
         elif url in ('/api/projects', '/projects'):
             projects = [self._proj_dict(p) for p in self.client.list_projects()]
             return self._send_json(200, projects)
@@ -81,6 +94,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 },
                 'tasks': tasks,
                 'projects': projects,
+                'filters': [self._filter_dict(f) for f in self.client.list_saved_filters()],
                 'workspaces': [{
                     'id': self.client.workspace_id,
                     'name': f"Local UniFFI ({Path(self.client.db_path).stem})",
@@ -123,6 +137,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     parent_project_id=body.get('parentId'),
                 )
                 return self._send_json(201, self._proj_dict(proj))
+            elif url in ('/api/filters', '/filters'):
+                flt = self.client.create_saved_filter(
+                    name=body.get('name', ''),
+                    query=body.get('query', ''),
+                    color=body.get('color'),
+                )
+                return self._send_json(201, self._filter_dict(flt))
+            elif url in ('/api/filter-counts', '/filter-counts'):
+                queries = body.get('queries') or []
+                counts = self.client.count_filters(queries)
+                return self._send_json(200, {'counts': counts})
             else:
                 self._send_json(404, {'error': f'Route {url} not found'})
         except Exception as exc:
@@ -173,6 +198,21 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 return self._send_json(200, self._proj_dict(proj))
             except Exception as exc:
                 return self._send_json(400, {'error': str(exc)})
+        # /api/filters/<filter_id>
+        elif len(parts) >= 3 and parts[0] == 'api' and parts[1] == 'filters':
+            filter_id = parts[2]
+            length = int(self.headers.get('Content-Length', 0))
+            body = json.loads(self.rfile.read(length).decode('utf-8')) if length > 0 else {}
+            try:
+                flt = self.client.update_saved_filter(
+                    filter_id=filter_id,
+                    name=body.get('name'),
+                    query=body.get('query'),
+                    color=body.get('color'),
+                )
+                return self._send_json(200, self._filter_dict(flt))
+            except Exception as exc:
+                return self._send_json(400, {'error': str(exc)})
         self._send_json(404, {'error': f'Route {self.path} not found'})
 
     def do_DELETE(self):
@@ -189,6 +229,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
             try:
                 proj = self.client.delete_project(project_id)
                 return self._send_json(200, self._proj_dict(proj))
+            except Exception as exc:
+                return self._send_json(400, {'error': str(exc)})
+        elif len(parts) >= 3 and parts[0] == 'api' and parts[1] == 'filters':
+            filter_id = parts[2]
+            try:
+                deleted = self.client.delete_saved_filter(filter_id)
+                return self._send_json(200, {'deleted': deleted})
             except Exception as exc:
                 return self._send_json(400, {'error': str(exc)})
         self._send_json(404, {'error': f'Route {self.path} not found'})
@@ -229,6 +276,18 @@ class BridgeHandler(BaseHTTPRequestHandler):
             'sortKey': p.sort_key,
             'tags': p.tags,
             'deleted': p.deleted,
+        }
+
+    def _filter_dict(self, f):
+        return {
+            'id': f.id,
+            'workspaceId': f.workspace_id,
+            'name': f.name,
+            'query': f.query,
+            'color': f.color,
+            'taskCount': f.task_count,
+            'createdAt': f.created_at,
+            'updatedAt': f.updated_at,
         }
 
 def run_bridge(db_path: str, port: int = 5174, server_url: str = 'http://127.0.0.1:4000'):

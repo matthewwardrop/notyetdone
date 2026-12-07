@@ -841,6 +841,86 @@ pub fn upsert_workspace_label(
     })
 }
 
+// ============================================================================
+// Workspace Saved Filters
+// ============================================================================
+
+pub fn list_workspace_filters(conn: &mut DbConn, ws_id: &str) -> Result<Vec<WorkspaceFilterRow>, ServerError> {
+    with_conn!(conn, c => {
+        workspace_filters::table
+            .filter(workspace_filters::workspace_id.eq(ws_id))
+            .order_by((workspace_filters::created_at.asc(), workspace_filters::name.asc()))
+            .load::<WorkspaceFilterRow>(c)
+            .map_err(Into::into)
+    })
+}
+
+pub fn get_workspace_filter(
+    conn: &mut DbConn,
+    ws_id: &str,
+    filter_id: &str,
+) -> Result<Option<WorkspaceFilterRow>, ServerError> {
+    with_conn!(conn, c => {
+        workspace_filters::table
+            .filter(workspace_filters::workspace_id.eq(ws_id))
+            .filter(workspace_filters::id.eq(filter_id))
+            .first::<WorkspaceFilterRow>(c)
+            .optional()
+            .map_err(Into::into)
+    })
+}
+
+pub fn insert_workspace_filter(conn: &mut DbConn, row: &WorkspaceFilterRow) -> Result<(), ServerError> {
+    with_conn!(conn, c => {
+        diesel::insert_into(workspace_filters::table)
+            .values(row)
+            .execute(c)?;
+        Ok(())
+    })
+}
+
+pub fn update_workspace_filter_row(
+    conn: &mut DbConn,
+    ws_id: &str,
+    filter_id: &str,
+    name: &str,
+    query: &str,
+    color: Option<&str>,
+    updated_at: &str,
+) -> Result<usize, ServerError> {
+    with_conn!(conn, c => {
+        diesel::update(
+            workspace_filters::table
+                .filter(workspace_filters::workspace_id.eq(ws_id))
+                .filter(workspace_filters::id.eq(filter_id)),
+        )
+        .set((
+            workspace_filters::name.eq(name),
+            workspace_filters::query.eq(query),
+            workspace_filters::color.eq(color),
+            workspace_filters::updated_at.eq(updated_at),
+        ))
+        .execute(c)
+        .map_err(Into::into)
+    })
+}
+
+pub fn delete_workspace_filter_row(
+    conn: &mut DbConn,
+    ws_id: &str,
+    filter_id: &str,
+) -> Result<bool, ServerError> {
+    with_conn!(conn, c => {
+        let count = diesel::delete(
+            workspace_filters::table
+                .filter(workspace_filters::workspace_id.eq(ws_id))
+                .filter(workspace_filters::id.eq(filter_id)),
+        )
+        .execute(c)?;
+        Ok(count > 0)
+    })
+}
+
 pub fn get_status_counts(conn: &mut DbConn) -> Result<(i64, i64, i64, i64), ServerError> {
     with_conn!(conn, c => {
         let users_c: i64 = users::table.count().get_result(c)?;

@@ -252,6 +252,19 @@ pub struct GqlLabel {
     pub color: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, SimpleObject)]
+pub struct GqlSavedFilter {
+    pub id: String,
+    pub workspace_id: String,
+    pub name: String,
+    pub query: String,
+    pub color: Option<String>,
+    #[serde(default)]
+    pub task_count: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, SimpleObject)]
 pub struct GqlWorkspaceEvent {
     pub workspace_id: String,

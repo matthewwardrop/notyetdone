@@ -483,19 +483,48 @@ class TaskDbPythonClient:
         include_descendants: bool = False,
         status: Optional[str] = None,
         include_deleted: bool = False,
+        filter_expr: Optional[str] = None,
     ) -> List[TaskView]:
+        parts = []
+        if filter_expr:
+            parts.append(f"({filter_expr})")
+        if project_id:
+            field = "projects" if include_descendants else "project"
+            parts.append(f"{field}:`{project_id}`")
+        if status:
+            parts.append(f"status:`{status}`")
+        combined_filter = " & ".join(parts) if parts else None
         return self.sdk.query_tasks(
             TaskFilter(
                 workspace_id=self.workspace_id,
-                project_id=project_id,
-                include_descendant_projects=include_descendants,
-                tag_id=None,
-                assignee_id=None,
-                status=status,
-                due_before=None,
                 include_deleted=include_deleted,
+                filter=combined_filter,
             )
         )
+
+    def filter_tasks(self, filter_expr: str) -> List[TaskView]:
+        return self.sdk.filter_tasks(self.workspace_id, filter_expr)
+
+    def list_saved_filters(self):
+        return self.sdk.list_saved_filters(self.workspace_id)
+
+    def create_saved_filter(self, name: str, query: str, color: Optional[str] = None):
+        return self.sdk.create_saved_filter(self.workspace_id, name, query, color)
+
+    def update_saved_filter(
+        self,
+        filter_id: str,
+        name: Optional[str] = None,
+        query: Optional[str] = None,
+        color: Optional[str] = None,
+    ):
+        return self.sdk.update_saved_filter(self.workspace_id, filter_id, name, query, color)
+
+    def delete_saved_filter(self, filter_id: str) -> bool:
+        return self.sdk.delete_saved_filter(self.workspace_id, filter_id)
+
+    def count_filters(self, queries: List[str]) -> List[int]:
+        return self.sdk.count_filters(self.workspace_id, queries)
 
     def list_projects(self, include_deleted: bool = False) -> List[ProjectView]:
         return self.sdk.list_projects(self.workspace_id, include_deleted)

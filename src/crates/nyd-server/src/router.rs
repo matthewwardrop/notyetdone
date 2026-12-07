@@ -14,13 +14,13 @@ use crate::rest::{
     extract_actor_id, rest_add_or_invite_workspace_member, rest_admin_create_user,
     rest_admin_create_user_token, rest_admin_delete_user, rest_admin_get_config,
     rest_admin_list_users, rest_admin_set_user_password, rest_admin_update_config,
-    rest_admin_update_user, rest_auth_status, rest_change_my_password, rest_create_my_token,
-    rest_create_task, rest_create_workspace, rest_delete_project, rest_delete_task, rest_get_me,
-    rest_list_my_tokens, rest_list_projects, rest_list_tasks, rest_list_workspace_members,
-    rest_list_workspaces, rest_login, rest_patch_task, rest_register_user,
-    rest_remove_workspace_member, rest_restore_task, rest_update_workspace_member_role,
-    rest_import_workspace, rest_export_workspace,
-    RestLoginBody,
+    rest_admin_update_user, rest_auth_status, rest_change_my_password, rest_create_filter,
+    rest_create_my_token, rest_create_task, rest_create_workspace, rest_delete_filter,
+    rest_delete_project, rest_delete_task, rest_export_workspace, rest_get_me,
+    rest_import_workspace, rest_list_filters, rest_list_my_tokens, rest_list_projects,
+    rest_list_tasks, rest_list_workspace_members, rest_list_workspaces, rest_login,
+    rest_patch_filter, rest_patch_task, rest_register_user, rest_remove_workspace_member,
+    rest_restore_task, rest_update_workspace_member_role, RestLoginBody,
 };
 use crate::store::ServerStore;
 #[cfg(feature = "bundle-ui")]
@@ -145,6 +145,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/workspaces/:ws_id/tasks/:task_id/restore", post(rest_restore_task))
         .route("/v1/workspaces/:ws_id/projects", get(rest_list_projects))
         .route("/v1/workspaces/:ws_id/projects/:project_id", delete(rest_delete_project))
+        .route("/v1/workspaces/:ws_id/filters", get(rest_list_filters).post(rest_create_filter))
+        .route("/v1/workspaces/:ws_id/filters/:filter_id", patch(rest_patch_filter).delete(rest_delete_filter))
         .route("/v1/workspaces/:ws_id/import/:format", post(rest_import_workspace))
         .route("/v1/workspaces/:ws_id/export/:format", get(rest_export_workspace))
         .route("/v1/graphql", get(graphiql_handler).post(graphql_handler))

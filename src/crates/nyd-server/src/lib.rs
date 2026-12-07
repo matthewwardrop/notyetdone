@@ -35,8 +35,8 @@ pub use router::{build_router, AppState};
 pub use store::{ServerStore, ServerWorkspaceStore};
 pub use types::{
     AdminCreateUserInput, AdminUpdateUserInput, AdminUserView, ApiTokenView, CreatedApiToken,
-    GqlLabel, GqlWorkspaceEvent, MeView, RegisteredUserResponse, ServerConfigView, UserView,
-    WorkspaceMemberDetailView, WorkspaceMemberRecord, WorkspaceRole,
+    GqlLabel, GqlSavedFilter, GqlWorkspaceEvent, MeView, RegisteredUserResponse, ServerConfigView,
+    UserView, WorkspaceMemberDetailView, WorkspaceMemberRecord, WorkspaceRole,
 };
 
 pub fn resolve_db_path(args: &[String]) -> String {

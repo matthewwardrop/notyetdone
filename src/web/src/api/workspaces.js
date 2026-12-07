@@ -32,9 +32,9 @@ export function attachMethods(TaskDbApiClient) {
     }
   },
 
-  async fetchWorkspaceSnapshot(workspaceId) {
+  async fetchWorkspaceSnapshot(workspaceId, tzOffset = null, viewQueries = []) {
     const query = `
-      query WorkspaceData($wsId: String!) {
+      query WorkspaceData($wsId: String!, $tzOffset: Int, $queries: [String!]!) {
         me {
           id
           username
@@ -76,6 +76,17 @@ export function attachMethods(TaskDbApiClient) {
             name
             color
           }
+          filters(tzOffset: $tzOffset) {
+            id
+            workspaceId
+            name
+            query
+            color
+            taskCount
+            createdAt
+            updatedAt
+          }
+          filterCounts(queries: $queries, tzOffset: $tzOffset)
           projects(first: 500) {
             totalCount
             nodes {
@@ -201,7 +212,91 @@ export function attachMethods(TaskDbApiClient) {
         }
       }
     `;
-    return this.graphql(query, { wsId: workspaceId });
+    return this.graphql(query, { wsId: workspaceId, tzOffset, queries: viewQueries });
+  },
+
+  async fetchFilteredTasks(workspaceId, filter, tzOffset = null) {
+    const query = `
+      query FilteredTasks($wsId: String!, $filter: String, $tzOffset: Int) {
+        workspace(id: $wsId) {
+          id
+          tasks(filter: $filter, tzOffset: $tzOffset, first: 2000) {
+            totalCount
+            nodes {
+              id
+              title
+              description
+              status
+              isCompleted
+              priority
+              sortKey
+              dayOrder
+              isCollapsed
+              startDate
+              dueDate
+              due {
+                date
+                datetime
+                timezone
+                string
+                lang
+                isRecurring
+              }
+              deadline {
+                date
+                lang
+              }
+              completedAt
+              labels
+              tags
+              url
+              createdAt
+              updatedAt
+              project {
+                id
+                name
+              }
+              parent {
+                id
+                title
+              }
+              assignee {
+                id
+                username
+                displayName
+              }
+              creator {
+                id
+                username
+                displayName
+              }
+            }
+          }
+        }
+      }
+    `;
+    const data = await this.graphql(query, { wsId: workspaceId, filter, tzOffset });
+    return data?.workspace?.tasks?.nodes || [];
+  },
+
+  async fetchFilterCounts(workspaceId, queries = [], tzOffset = null) {
+    const query = `
+      query FilterCounts($wsId: String!, $queries: [String!]!, $tzOffset: Int) {
+        workspace(id: $wsId) {
+          id
+          filters(tzOffset: $tzOffset) {
+            id
+            taskCount
+          }
+          filterCounts(queries: $queries, tzOffset: $tzOffset)
+        }
+      }
+    `;
+    const data = await this.graphql(query, { wsId: workspaceId, queries, tzOffset });
+    return {
+      filters: data?.workspace?.filters || [],
+      queryCounts: data?.workspace?.filterCounts || [],
+    };
   },
 
   async createWorkspace(name) {

@@ -126,6 +126,7 @@ export function TaskDetailPanel({
   setShowApiToken,
   setShowNewWorkspaceModal,
   setShowSettingsModal,
+  setTzOverride,
   setShowWorkspaceMembersModal,
   setTasks,
   setWorkspaceId,
@@ -133,6 +134,7 @@ export function TaskDetailPanel({
   showApiToken,
   showNewWorkspaceModal,
   showSettingsModal,
+  tzOverride,
   showWorkspaceMembersModal,
   tasks,
   validEditParentCandidates,
@@ -665,7 +667,7 @@ export function TaskDetailPanel({
       )}
 
       <ProjectModals editProjectColor={editProjectColor} editProjectDesc={editProjectDesc} editProjectName={editProjectName} editProjectParent={editProjectParent} editingProject={editingProject} handleCreateProject={handleCreateProject} handleDeleteProject={handleDeleteProject} handleUpdateProject={handleUpdateProject} newProjectColor={newProjectColor} newProjectDesc={newProjectDesc} newProjectName={newProjectName} newProjectParent={newProjectParent} projects={projects} setEditProjectColor={setEditProjectColor} setEditProjectDesc={setEditProjectDesc} setEditProjectName={setEditProjectName} setEditProjectParent={setEditProjectParent} setEditingProject={setEditingProject} setNewProjectColor={setNewProjectColor} setNewProjectDesc={setNewProjectDesc} setNewProjectName={setNewProjectName} setNewProjectParent={setNewProjectParent} setShowAddProjectModal={setShowAddProjectModal} showAddProjectModal={showAddProjectModal} validEditParentCandidates={validEditParentCandidates} />
-      <SettingsModal apiToken={apiToken} backendMode={backendMode} bridgeUrl={bridgeUrl} handleInstallClick={handleInstallClick} installPrompt={installPrompt} isStandalone={isStandalone} loadData={loadData} serverUrl={serverUrl} setApiToken={setApiToken} setBackendMode={setBackendMode} setBridgeUrl={setBridgeUrl} setServerUrl={setServerUrl} setShowApiToken={setShowApiToken} setShowSettingsModal={setShowSettingsModal} setWorkspaceId={setWorkspaceId} showApiToken={showApiToken} showSettingsModal={showSettingsModal} workspaceId={workspaceId} />
+      <SettingsModal apiToken={apiToken} backendMode={backendMode} bridgeUrl={bridgeUrl} handleInstallClick={handleInstallClick} installPrompt={installPrompt} isStandalone={isStandalone} loadData={loadData} serverUrl={serverUrl} setApiToken={setApiToken} setBackendMode={setBackendMode} setBridgeUrl={setBridgeUrl} setServerUrl={setServerUrl} setShowApiToken={setShowApiToken} setShowSettingsModal={setShowSettingsModal} setTzOverride={setTzOverride} setWorkspaceId={setWorkspaceId} showApiToken={showApiToken} showSettingsModal={showSettingsModal} tzOverride={tzOverride} workspaceId={workspaceId} />
       <WorkspaceModals canManageWorkspaceMembers={canManageWorkspaceMembers} currentUser={currentUser} fetchWorkspaceMembers={fetchWorkspaceMembers} handleCreateWorkspace={handleCreateWorkspace} handleInviteMember={handleInviteMember} handleRemoveMember={handleRemoveMember} handleUpdateMemberRole={handleUpdateMemberRole} inviteForm={inviteForm} isInvitingMember={isInvitingMember} loadingMembers={loadingMembers} memberActionError={memberActionError} memberActionSuccess={memberActionSuccess} newWorkspaceName={newWorkspaceName} setInviteForm={setInviteForm} setNewWorkspaceName={setNewWorkspaceName} setShowNewWorkspaceModal={setShowNewWorkspaceModal} setShowWorkspaceMembersModal={setShowWorkspaceMembersModal} showNewWorkspaceModal={showNewWorkspaceModal} showWorkspaceMembersModal={showWorkspaceMembersModal} workspaceId={workspaceId} workspaceMembers={workspaceMembers} workspaceMeta={workspaceMeta} workspacesList={workspacesList} />
     </>
   );

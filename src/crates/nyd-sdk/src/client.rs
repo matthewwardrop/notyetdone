@@ -3,8 +3,8 @@ use std::sync::Mutex;
 use automerge::AutoCommit;
 use chrono::Utc;
 use nyd_core::{
-    fractional_index_between, EntityType, ProjectDocument, ProjectStatus, TaskDocument,
-    TaskStatus,
+    evaluate_filter, fractional_index_between, parse_filter, EntityType, FieldKey, FilterContext,
+    FilterExpr, ProjectDocument, ProjectStatus, TaskDocument, TaskStatus,
 };
 use nyd_core::{DirtyDocRef, PeerSyncSession, SyncWireMessage};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -12,14 +12,15 @@ use uuid::Uuid;
 
 use crate::error::SdkError;
 use crate::sqlite::{
-    self, advance_workspace_seq, due_from_view, deadline_from_view, duration_from_view,
-    init_sqlite_schema, load_filtered_tasks, load_local_document_bytes, load_project_view,
-    load_task_sort_key, load_task_view, parse_opt_uuid, parse_uuid, project_single_task,
-    reproject_workspace_projects, save_local_document,
+    self, advance_workspace_seq, deadline_from_view, delete_saved_filter_row, due_from_view,
+    duration_from_view, init_sqlite_schema, insert_saved_filter, list_saved_filters,
+    load_tasks_by_ids, load_local_document_bytes, load_project_view, load_task_sort_key,
+    load_task_view, load_workspace_projects, parse_opt_uuid, parse_uuid, project_single_task,
+    reproject_workspace_projects, save_local_document, update_saved_filter_row,
 };
 use crate::types::{
-    CreateProjectInput, CreateTaskInput, ImportMappingEntry, ProjectView, TaskFilter, TaskView,
-    UpdateProjectInput, UpdateTaskInput,
+    CreateProjectInput, CreateTaskInput, ImportMappingEntry, ProjectView, SavedFilterView,
+    TaskFilter, TaskView, UpdateProjectInput, UpdateTaskInput,
 };
 
 struct ClientInner {
@@ -654,44 +655,55 @@ impl NydClient {
         let guard = self.inner.lock().unwrap();
         let ws_id = parse_uuid(&filter.workspace_id)?;
 
-        // Recursive CTE when querying a project and all its effective descendants
-        if let Some(proj_str) = &filter.project_id {
-            let root_proj_id = parse_uuid(proj_str)?;
-            let sql = if filter.include_descendant_projects {
-                "WITH RECURSIVE descendants(id) AS (
-                    SELECT id FROM project_index WHERE id = ?2 AND workspace_id = ?1 AND deleted = 0
-                    UNION ALL
-                    SELECT p.id FROM project_index p
-                    JOIN descendants d ON p.effective_parent_id = d.id
-                    WHERE p.workspace_id = ?1 AND p.deleted = 0
-                )
-                SELECT id FROM task_index
-                WHERE workspace_id = ?1
-                  AND project_id IN (SELECT id FROM descendants)
-                  AND (?3 = 1 OR deleted = 0)
-                ORDER BY sort_key ASC, id ASC"
-            } else {
-                "SELECT id FROM task_index
-                WHERE workspace_id = ?1
-                  AND project_id = ?2
-                  AND (?3 = 1 OR deleted = 0)
-                ORDER BY sort_key ASC, id ASC"
-            };
-            let mut stmt = guard.conn.prepare(sql)?;
-            let ids: Vec<Uuid> = stmt
-                .query_map(
-                    params![
-                        ws_id.to_string(),
-                        root_proj_id.to_string(),
-                        i32::from(filter.include_deleted)
-                    ],
-                    |row| {
-                        let s: String = row.get(0)?;
-                        Ok(Uuid::parse_str(&s).unwrap())
-                    },
-                )?
-                .collect::<Result<Vec<_>, _>>()?;
-            return load_filtered_tasks(&guard.conn, ids, &filter);
+        let trimmed_filter = filter
+            .filter
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let parsed_expr = trimmed_filter.map(parse_filter).transpose()?;
+
+        // Automatic CTE pruning when the filter AST narrows to a single project or project subtree
+        if let Some(ref expr) = parsed_expr {
+            if let Some((proj_ref, include_descendants)) = extract_project_pruning_hint(expr) {
+                if let Some(root_proj_id) = resolve_project_ref(&guard.conn, ws_id, &proj_ref)? {
+                    let sql = if include_descendants {
+                        "WITH RECURSIVE descendants(id) AS (
+                            SELECT id FROM project_index WHERE id = ?2 AND workspace_id = ?1 AND deleted = 0
+                            UNION ALL
+                            SELECT p.id FROM project_index p
+                            JOIN descendants d ON p.effective_parent_id = d.id
+                            WHERE p.workspace_id = ?1 AND p.deleted = 0
+                        )
+                        SELECT id FROM task_index
+                        WHERE workspace_id = ?1
+                          AND project_id IN (SELECT id FROM descendants)
+                          AND (?3 = 1 OR deleted = 0)
+                        ORDER BY sort_key ASC, id ASC"
+                    } else {
+                        "SELECT id FROM task_index
+                        WHERE workspace_id = ?1
+                          AND project_id = ?2
+                          AND (?3 = 1 OR deleted = 0)
+                        ORDER BY sort_key ASC, id ASC"
+                    };
+                    let mut stmt = guard.conn.prepare(sql)?;
+                    let ids: Vec<Uuid> = stmt
+                        .query_map(
+                            params![
+                                ws_id.to_string(),
+                                root_proj_id.to_string(),
+                                i32::from(filter.include_deleted)
+                            ],
+                            |row| {
+                                let s: String = row.get(0)?;
+                                Ok(Uuid::parse_str(&s).unwrap())
+                            },
+                        )?
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let tasks = load_tasks_by_ids(&guard.conn, ids)?;
+                    return Self::apply_parsed_filter(&guard.conn, ws_id, tasks, Some(expr));
+                }
+            }
         }
 
         let mut stmt = guard.conn.prepare(
@@ -710,7 +722,110 @@ impl NydClient {
             )?
             .collect::<Result<Vec<_>, _>>()?;
 
-        load_filtered_tasks(&guard.conn, ids, &filter)
+        let tasks = load_tasks_by_ids(&guard.conn, ids)?;
+        Self::apply_parsed_filter(&guard.conn, ws_id, tasks, parsed_expr.as_ref())
+    }
+
+    pub fn filter_tasks(
+        &self,
+        workspace_id: String,
+        filter: String,
+    ) -> Result<Vec<TaskView>, SdkError> {
+        self.query_tasks(TaskFilter {
+            workspace_id,
+            filter: Some(filter),
+            ..Default::default()
+        })
+    }
+
+    pub fn list_saved_filters(&self, workspace_id: String) -> Result<Vec<SavedFilterView>, SdkError> {
+        let guard = self.inner.lock().unwrap();
+        let ws_id = parse_uuid(&workspace_id)?;
+        let mut filters = list_saved_filters(&guard.conn, ws_id)?;
+        if !filters.is_empty() {
+            Self::populate_filter_counts(&guard.conn, ws_id, &mut filters)?;
+        }
+        Ok(filters)
+    }
+
+    pub fn create_saved_filter(
+        &self,
+        workspace_id: String,
+        name: String,
+        query: String,
+        color: Option<String>,
+    ) -> Result<SavedFilterView, SdkError> {
+        let guard = self.inner.lock().unwrap();
+        let ws_id = parse_uuid(&workspace_id)?;
+        let trimmed_name = name.trim();
+        if trimmed_name.is_empty() {
+            return Err(SdkError::InvalidInput("filter name cannot be empty".into()));
+        }
+        parse_filter(&query)?;
+        let now = Utc::now().to_rfc3339();
+        let mut view = SavedFilterView {
+            id: Uuid::new_v4().to_string(),
+            workspace_id: ws_id.to_string(),
+            name: trimmed_name.to_string(),
+            query: query.trim().to_string(),
+            color,
+            task_count: 0,
+            created_at: now.clone(),
+            updated_at: now,
+        };
+        insert_saved_filter(&guard.conn, &view)?;
+        Self::populate_filter_counts(&guard.conn, ws_id, std::slice::from_mut(&mut view))?;
+        Ok(view)
+    }
+
+    pub fn update_saved_filter(
+        &self,
+        workspace_id: String,
+        filter_id: String,
+        name: Option<String>,
+        query: Option<String>,
+        color: Option<String>,
+    ) -> Result<SavedFilterView, SdkError> {
+        let guard = self.inner.lock().unwrap();
+        let ws_id = parse_uuid(&workspace_id)?;
+        let fid = parse_uuid(&filter_id)?;
+        if let Some(ref q) = query {
+            parse_filter(q)?;
+        }
+        let now = Utc::now().to_rfc3339();
+        let mut view = update_saved_filter_row(
+            &guard.conn,
+            &ws_id.to_string(),
+            &fid.to_string(),
+            name.as_deref().map(str::trim),
+            query.as_deref().map(str::trim),
+            color.as_deref().map(Some),
+            &now,
+        )?;
+        Self::populate_filter_counts(&guard.conn, ws_id, std::slice::from_mut(&mut view))?;
+        Ok(view)
+    }
+
+    pub fn delete_saved_filter(
+        &self,
+        workspace_id: String,
+        filter_id: String,
+    ) -> Result<bool, SdkError> {
+        let guard = self.inner.lock().unwrap();
+        let ws_id = parse_uuid(&workspace_id)?;
+        let fid = parse_uuid(&filter_id)?;
+        delete_saved_filter_row(&guard.conn, &ws_id.to_string(), &fid.to_string())
+    }
+
+    pub fn count_filters(
+        &self,
+        workspace_id: String,
+        queries: Vec<String>,
+    ) -> Result<Vec<u32>, SdkError> {
+        let guard = self.inner.lock().unwrap();
+        let ws_id = parse_uuid(&workspace_id)?;
+        let query_refs: Vec<&str> = queries.iter().map(String::as_str).collect();
+        Self::count_open_tasks_for_queries(&guard.conn, ws_id, &query_refs)
     }
 
     /// Instant offline full-text search using SQLite FTS5.
@@ -1122,6 +1237,121 @@ impl NydClient {
     }
 }
 
+impl NydClient {
+    fn count_open_tasks_for_queries(
+        conn: &Connection,
+        ws_id: Uuid,
+        queries: &[&str],
+    ) -> Result<Vec<u32>, SdkError> {
+        if queries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut stmt = conn.prepare(
+            "SELECT id FROM task_index
+             WHERE workspace_id = ?1 AND deleted = 0 AND is_completed = 0",
+        )?;
+        let ids: Vec<Uuid> = stmt
+            .query_map(params![ws_id.to_string()], |row| {
+                let s: String = row.get(0)?;
+                Ok(Uuid::parse_str(&s).unwrap())
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut open_tasks: Vec<nyd_core::TaskView> = Vec::with_capacity(ids.len());
+        for id in ids {
+            open_tasks.push(load_task_view(conn, id)?.into());
+        }
+        let projects: Vec<nyd_core::ProjectView> = load_workspace_projects(conn, ws_id)?
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        let local_tz_minutes = chrono::Local::now().offset().local_minus_utc() / 60;
+        let ctx = FilterContext::new(&projects, Utc::now()).with_tz_offset(local_tz_minutes);
+        Ok(queries
+            .iter()
+            .map(|q| match parse_filter(q) {
+                Ok(expr) => open_tasks
+                    .iter()
+                    .filter(|t| evaluate_filter(&expr, t, &ctx).unwrap_or(false))
+                    .count() as u32,
+                Err(_) => 0,
+            })
+            .collect())
+    }
+
+    fn populate_filter_counts(
+        conn: &Connection,
+        ws_id: Uuid,
+        filters: &mut [SavedFilterView],
+    ) -> Result<(), SdkError> {
+        let queries: Vec<&str> = filters.iter().map(|f| f.query.as_str()).collect();
+        let counts = Self::count_open_tasks_for_queries(conn, ws_id, &queries)?;
+        for (f, c) in filters.iter_mut().zip(counts) {
+            f.task_count = c;
+        }
+        Ok(())
+    }
+
+    fn apply_parsed_filter(
+        conn: &Connection,
+        ws_id: Uuid,
+        tasks: Vec<TaskView>,
+        parsed_expr: Option<&FilterExpr>,
+    ) -> Result<Vec<TaskView>, SdkError> {
+        let Some(expr) = parsed_expr else {
+            return Ok(tasks);
+        };
+        let projects: Vec<nyd_core::ProjectView> = load_workspace_projects(conn, ws_id)?
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        let local_tz_minutes = chrono::Local::now().offset().local_minus_utc() / 60;
+        let ctx = FilterContext::new(&projects, Utc::now()).with_tz_offset(local_tz_minutes);
+        let mut out = Vec::with_capacity(tasks.len());
+        for t in tasks {
+            let core_task: nyd_core::TaskView = t.clone().into();
+            if evaluate_filter(expr, &core_task, &ctx)? {
+                out.push(t);
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn extract_project_pruning_hint(expr: &FilterExpr) -> Option<(String, bool)> {
+    match expr {
+        FilterExpr::FieldMatch {
+            field: FieldKey::Project,
+            values,
+        } if values.len() == 1 => Some((values[0].clone(), false)),
+        FilterExpr::FieldMatch {
+            field: FieldKey::Projects,
+            values,
+        } if values.len() == 1 => Some((values[0].clone(), true)),
+        FilterExpr::And(items) => items.iter().find_map(extract_project_pruning_hint),
+        _ => None,
+    }
+}
+
+fn resolve_project_ref(
+    conn: &Connection,
+    ws_id: Uuid,
+    proj_ref: &str,
+) -> Result<Option<Uuid>, SdkError> {
+    if let Ok(uid) = Uuid::parse_str(proj_ref) {
+        return Ok(Some(uid));
+    }
+    let id_str: Option<String> = conn
+        .query_row(
+            "SELECT id FROM project_index
+             WHERE workspace_id = ?1 AND lower(name) = lower(?2) AND deleted = 0
+             LIMIT 1",
+            params![ws_id.to_string(), proj_ref],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(id_str.and_then(|s| Uuid::parse_str(&s).ok()))
+}
+
 impl nyd_core::SyncEntityStore for NydClient {
     fn find_by_foreign_id(
         &self,
@@ -1196,13 +1426,8 @@ impl nyd_core::SyncEntityStore for NydClient {
     ) -> Result<Vec<nyd_core::TaskView>, Box<dyn std::error::Error + Send + Sync>> {
         let filter = crate::types::TaskFilter {
             workspace_id: workspace_id.to_string(),
-            project_id: project_id.map(|s| s.to_string()),
-            include_descendant_projects: true,
-            tag_id: None,
-            assignee_id: None,
-            status: None,
-            due_before: None,
             include_deleted: false,
+            filter: project_id.map(|p| format!("projects:`{p}`")),
         };
         let mut sdk_tasks = NydClient::query_tasks(self, filter)
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;

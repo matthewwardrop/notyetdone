@@ -155,6 +155,20 @@ pub struct WorkspaceLabelRow {
     pub color: Option<String>,
 }
 
+#[derive(Debug, Clone, Queryable, Selectable, Insertable, serde::Serialize, serde::Deserialize)]
+#[diesel(table_name = workspace_filters)]
+#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct WorkspaceFilterRow {
+    pub id: String,
+    pub workspace_id: String,
+    pub name: String,
+    pub query: String,
+    pub color: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = server_config)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]

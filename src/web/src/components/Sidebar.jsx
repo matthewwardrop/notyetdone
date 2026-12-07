@@ -76,6 +76,10 @@ export function Sidebar({
   syncWatermark,
   tasks,
   touchJustDraggedRef,
+  workspaceFilters = [],
+  viewCounts = {},
+  onAddFilter,
+  onFilterContextMenu,
   workspaceId,
   workspaceMeta,
   workspacesList,
@@ -183,7 +187,7 @@ export function Sidebar({
           <input
             type="text"
             className="sidebar-search-input"
-            placeholder="Search tasks..."
+            placeholder="Filter tasks... (e.g. #work @urgent p1)"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -210,6 +214,16 @@ export function Sidebar({
           }}
         >
           <div className="nav-section">
+            <div
+              className={`nav-item ${currentView === 'search' ? 'active' : ''}`}
+              onClick={() => handleNavigate('search')}
+            >
+              <div className="nav-item-left">
+                <SearchIcon size={18} />
+                <span>Search</span>
+              </div>
+            </div>
+
             <div
               className={`nav-item ${currentView === 'inbox' ? 'active' : ''} ${
                 dragOverTarget?.type === 'project-target' && dragOverTarget?.id === 'inbox'
@@ -244,9 +258,7 @@ export function Sidebar({
                 <InboxIcon size={18} />
                 <span>Inbox</span>
               </div>
-              <span className="nav-count">
-                {tasks.filter((t) => !t.projectId && !t.isCompleted).length}
-              </span>
+              <span className="nav-count">{viewCounts.inbox ?? 0}</span>
             </div>
 
             <div
@@ -257,9 +269,7 @@ export function Sidebar({
                 <TodayCalendarIcon size={18} />
                 <span>Today</span>
               </div>
-              <span className="nav-count">
-                {tasks.filter((t) => !t.isCompleted).length}
-              </span>
+              <span className="nav-count">{viewCounts.today ?? 0}</span>
             </div>
 
             <div
@@ -270,6 +280,7 @@ export function Sidebar({
                 <UpcomingIcon size={18} />
                 <span>Upcoming</span>
               </div>
+              <span className="nav-count">{viewCounts.upcoming ?? 0}</span>
             </div>
 
             <div
@@ -299,6 +310,59 @@ export function Sidebar({
                 </span>
               )}
             </div>
+          </div>
+
+          {/* Saved Filters Nav */}
+          <div className="nav-section">
+            <div className="nav-header">
+              <span>Filters</span>
+              {canEditWorkspace && (
+                <button
+                  className="nav-header-btn"
+                  title="Add Filter"
+                  onClick={onAddFilter}
+                >
+                  <PlusIcon size={14} />
+                </button>
+              )}
+            </div>
+            {workspaceFilters.length === 0 ? (
+              <div style={{ padding: '4px 12px', fontSize: 12, color: 'var(--text-muted)' }}>
+                No saved filters
+              </div>
+            ) : (
+              workspaceFilters.map((flt) => {
+                const viewKey = `filter:${flt.id}`;
+                return (
+                  <div
+                    key={flt.id}
+                    className={`nav-item ${currentView === viewKey ? 'active' : ''}`}
+                    onClick={() => handleNavigate(viewKey)}
+                    onContextMenu={(e) => {
+                      if (!canEditWorkspace || !onFilterContextMenu) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onFilterContextMenu({ filter: flt, x: e.clientX, y: e.clientY });
+                    }}
+                    title={flt.query}
+                  >
+                    <div className="nav-item-left" style={{ minWidth: 0, flex: 1 }}>
+                      <FiltersLabelsIcon size={16} color={flt.color || 'var(--text-muted)'} />
+                      <span
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {flt.name}
+                      </span>
+                    </div>
+                    <span className="nav-count">{flt.taskCount ?? 0}</span>
+                  </div>
+                );
+              })
+            )}
           </div>
 
           {/* Projects Nav (Hierarchical & Collapsible) */}

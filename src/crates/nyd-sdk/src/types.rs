@@ -630,13 +630,20 @@ impl From<UpdateTaskInput> for nyd_core::UpdateTaskInput {
 #[derive(Debug, Clone, Default, uniffi::Record)]
 pub struct TaskFilter {
     pub workspace_id: String,
-    pub project_id: Option<String>,
-    pub include_descendant_projects: bool,
-    pub tag_id: Option<String>,
-    pub assignee_id: Option<String>,
-    pub status: Option<String>,
-    pub due_before: Option<String>,
     pub include_deleted: bool,
+    pub filter: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct SavedFilterView {
+    pub id: String,
+    pub workspace_id: String,
+    pub name: String,
+    pub query: String,
+    pub color: Option<String>,
+    pub task_count: u32,
+    pub created_at: String,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record)]

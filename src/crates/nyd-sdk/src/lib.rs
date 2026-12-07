@@ -8,9 +8,9 @@ uniffi::setup_scaffolding!();
 pub use client::{NydClient, TaskDbClient};
 pub use error::SdkError;
 pub use types::{
-    CreateProjectInput, CreateTaskInput, ImportMappingEntry, ProjectView, SyncResult,
-    TaskDeadlineView, TaskDueView, TaskDurationView, TaskFilter, TaskView, UpdateProjectInput,
-    UpdateTaskInput,
+    CreateProjectInput, CreateTaskInput, ImportMappingEntry, ProjectView, SavedFilterView,
+    SyncResult, TaskDeadlineView, TaskDueView, TaskDurationView, TaskFilter, TaskView,
+    UpdateProjectInput, UpdateTaskInput,
 };
 
 #[cfg(test)]
@@ -103,9 +103,8 @@ mod tests {
         let direct_tasks = client
             .query_tasks(TaskFilter {
                 workspace_id: ws_id.clone(),
-                project_id: Some(parent_proj.id.clone()),
-                include_descendant_projects: false,
-                ..Default::default()
+                include_deleted: false,
+                filter: Some(format!("project:`{}`", parent_proj.id)),
             })
             .unwrap();
         assert_eq!(direct_tasks.len(), 2);
@@ -116,9 +115,8 @@ mod tests {
         let tree_tasks = client
             .query_tasks(TaskFilter {
                 workspace_id: ws_id.clone(),
-                project_id: Some(parent_proj.id.clone()),
-                include_descendant_projects: true,
-                ..Default::default()
+                include_deleted: false,
+                filter: Some(format!("projects:`{}`", parent_proj.id)),
             })
             .unwrap();
         assert_eq!(tree_tasks.len(), 3);
@@ -129,5 +127,27 @@ mod tests {
             .unwrap();
         assert_eq!(fts_hits.len(), 1);
         assert_eq!(fts_hits[0].id, t2.id);
+
+        // Rich filter_tasks (##Engineering includes child_proj)
+        let filtered = client
+            .filter_tasks(ws_id.clone(), "##Engineering & priority:1, 2".into())
+            .unwrap();
+        assert_eq!(filtered.len(), 2);
+
+        // Saved filters CRUD
+        let saved = client
+            .create_saved_filter(
+                ws_id.clone(),
+                "Eng High".into(),
+                "##Engineering & priority:1".into(),
+                Some("#3b82f6".into()),
+            )
+            .unwrap();
+        assert_eq!(client.list_saved_filters(ws_id.clone()).unwrap().len(), 1);
+        let from_saved = client.filter_tasks(ws_id.clone(), saved.query).unwrap();
+        assert_eq!(from_saved.len(), 1);
+        assert_eq!(from_saved[0].id, t1.id);
+        assert!(client.delete_saved_filter(ws_id.clone(), saved.id).unwrap());
+        assert!(client.list_saved_filters(ws_id).unwrap().is_empty());
     }
 }

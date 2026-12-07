@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::db::{self, DbConn, TxGuard};
 use crate::{
-    GqlLabel, RestWorkspaceView,
+    GqlLabel, GqlSavedFilter, RestWorkspaceView,
     ServerError, WorkspaceMemberDetailView, WorkspaceMemberRecord, WorkspaceRole,
 };
 
@@ -40,6 +40,216 @@ impl ServerStore {
             name: name.to_string(),
             color: color.map(|s| s.to_string()),
         })
+    }
+
+    pub fn list_workspace_filters(
+        &self,
+        actor_id: Uuid,
+        ws_id: Uuid,
+        tz_offset_minutes: Option<i32>,
+    ) -> Result<Vec<GqlSavedFilter>, ServerError> {
+        let mut conn = self.conn()?;
+        let role = get_member_role_tx(&mut conn, ws_id, actor_id)?;
+        if !role.can_read() {
+            return Err(ServerError::Forbidden("no read access".into()));
+        }
+        let rows = db::list_workspace_filters(&mut conn, &ws_id.to_string())?;
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        drop(conn);
+
+        let queries: Vec<String> = rows.iter().map(|r| r.query.clone()).collect();
+        let counts = self.count_filter_queries(actor_id, ws_id, &queries, tz_offset_minutes)?;
+
+        Ok(rows
+            .into_iter()
+            .zip(counts)
+            .map(|(r, task_count)| GqlSavedFilter {
+                id: r.id,
+                workspace_id: r.workspace_id,
+                name: r.name,
+                query: r.query,
+                color: r.color,
+                task_count,
+                created_at: r.created_at,
+                updated_at: r.updated_at,
+            })
+            .collect())
+    }
+
+    pub(crate) fn build_filter_context(
+        &self,
+        actor_id: Uuid,
+        ws_id: Uuid,
+        tz_offset_minutes: i32,
+    ) -> Result<nyd_core::FilterContext, ServerError> {
+        let projects = self.list_projects(actor_id, ws_id)?;
+        let members = self
+            .list_workspace_members_detail(actor_id, ws_id)
+            .unwrap_or_default();
+        let mut user_entries = Vec::with_capacity(members.len() * 2);
+        for m in members {
+            user_entries.push((m.user_id.clone(), m.username));
+            user_entries.push((m.user_id, m.display_name));
+        }
+        Ok(nyd_core::FilterContext::new(&projects, chrono::Utc::now())
+            .with_users(user_entries)
+            .with_tz_offset(tz_offset_minutes))
+    }
+
+    pub fn count_filter_queries(
+        &self,
+        actor_id: Uuid,
+        ws_id: Uuid,
+        queries: &[String],
+        tz_offset_minutes: Option<i32>,
+    ) -> Result<Vec<i64>, ServerError> {
+        if queries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let open_tasks: Vec<nyd_core::TaskView> = self
+            .list_tasks(actor_id, ws_id)?
+            .into_iter()
+            .filter(|t| !t.is_completed && !t.deleted)
+            .collect();
+        let ctx = self.build_filter_context(actor_id, ws_id, tz_offset_minutes.unwrap_or(0))?;
+
+        Ok(queries
+            .iter()
+            .map(|q| match nyd_core::parse_filter(q) {
+                Ok(expr) => open_tasks
+                    .iter()
+                    .filter(|t| nyd_core::evaluate_filter(&expr, t, &ctx).unwrap_or(false))
+                    .count() as i64,
+                Err(_) => 0,
+            })
+            .collect())
+    }
+
+    fn count_matching_open_tasks(&self, actor_id: Uuid, ws_id: Uuid, query: &str) -> i64 {
+        self.count_filter_queries(actor_id, ws_id, &[query.to_string()], None)
+            .ok()
+            .and_then(|v| v.into_iter().next())
+            .unwrap_or(0)
+    }
+
+    pub fn create_workspace_filter(
+        &self,
+        actor_id: Uuid,
+        ws_id: Uuid,
+        name: &str,
+        query: &str,
+        color: Option<&str>,
+    ) -> Result<GqlSavedFilter, ServerError> {
+        let mut conn = self.conn()?;
+        let role = get_member_role_tx(&mut conn, ws_id, actor_id)?;
+        if !role.can_edit() {
+            return Err(ServerError::Forbidden("viewer cannot create filters".into()));
+        }
+        let clean_name = name.trim();
+        if clean_name.is_empty() {
+            return Err(ServerError::BadRequest("filter name cannot be empty".into()));
+        }
+        let clean_query = query.trim();
+        nyd_core::parse_filter(clean_query)
+            .map_err(|e| ServerError::BadRequest(format!("invalid filter query: {e}")))?;
+
+        let now = chrono::Utc::now().to_rfc3339();
+        let row = db::WorkspaceFilterRow {
+            id: Uuid::new_v4().to_string(),
+            workspace_id: ws_id.to_string(),
+            name: clean_name.to_string(),
+            query: clean_query.to_string(),
+            color: color.map(|s| s.to_string()),
+            created_at: now.clone(),
+            updated_at: now,
+        };
+        db::insert_workspace_filter(&mut conn, &row)?;
+        drop(conn);
+        let task_count = self.count_matching_open_tasks(actor_id, ws_id, &row.query);
+        Ok(GqlSavedFilter {
+            id: row.id,
+            workspace_id: row.workspace_id,
+            name: row.name,
+            query: row.query,
+            color: row.color,
+            task_count,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        })
+    }
+
+    pub fn update_workspace_filter(
+        &self,
+        actor_id: Uuid,
+        ws_id: Uuid,
+        filter_id: Uuid,
+        name: Option<&str>,
+        query: Option<&str>,
+        color: Option<&str>,
+    ) -> Result<GqlSavedFilter, ServerError> {
+        let mut conn = self.conn()?;
+        let role = get_member_role_tx(&mut conn, ws_id, actor_id)?;
+        if !role.can_edit() {
+            return Err(ServerError::Forbidden("viewer cannot update filters".into()));
+        }
+        let existing = db::get_workspace_filter(&mut conn, &ws_id.to_string(), &filter_id.to_string())?
+            .ok_or_else(|| ServerError::NotFound("saved filter not found".into()))?;
+
+        let next_name = name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&existing.name)
+            .to_string();
+        let next_query = match query {
+            Some(q) => {
+                let clean = q.trim();
+                nyd_core::parse_filter(clean)
+                    .map_err(|e| ServerError::BadRequest(format!("invalid filter query: {e}")))?;
+                clean.to_string()
+            }
+            None => existing.query,
+        };
+        let next_color = color.map(|s| s.to_string()).or(existing.color);
+        let now = chrono::Utc::now().to_rfc3339();
+
+        db::update_workspace_filter_row(
+            &mut conn,
+            &ws_id.to_string(),
+            &filter_id.to_string(),
+            &next_name,
+            &next_query,
+            next_color.as_deref(),
+            &now,
+        )?;
+        drop(conn);
+        let task_count = self.count_matching_open_tasks(actor_id, ws_id, &next_query);
+
+        Ok(GqlSavedFilter {
+            id: existing.id,
+            workspace_id: existing.workspace_id,
+            name: next_name,
+            query: next_query,
+            color: next_color,
+            task_count,
+            created_at: existing.created_at,
+            updated_at: now,
+        })
+    }
+
+    pub fn delete_workspace_filter(
+        &self,
+        actor_id: Uuid,
+        ws_id: Uuid,
+        filter_id: Uuid,
+    ) -> Result<bool, ServerError> {
+        let mut conn = self.conn()?;
+        let role = get_member_role_tx(&mut conn, ws_id, actor_id)?;
+        if !role.can_edit() {
+            return Err(ServerError::Forbidden("viewer cannot delete filters".into()));
+        }
+        db::delete_workspace_filter_row(&mut conn, &ws_id.to_string(), &filter_id.to_string())
     }
 
     pub fn list_workspaces(&self, user_id: Uuid) -> Result<Vec<RestWorkspaceView>, ServerError> {

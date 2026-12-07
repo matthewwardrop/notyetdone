@@ -12,7 +12,7 @@ use super::pagination::{
     paginate_projects, paginate_tasks, GqlProjectConnection, GqlTaskConnection,
 };
 use crate::types::{
-    CreatedApiToken, GqlLabel, UserView, WorkspaceMemberRecord, WorkspaceRole,
+    CreatedApiToken, GqlLabel, GqlSavedFilter, UserView, WorkspaceMemberRecord, WorkspaceRole,
 };
 use crate::AppState;
 
@@ -593,18 +593,26 @@ impl GqlWorkspace {
     async fn tasks(
         &self,
         ctx: &Context<'_>,
+        filter: Option<String>,
+        tz_offset: Option<i32>,
         first: Option<usize>,
         after: Option<String>,
         offset: Option<usize>,
     ) -> async_graphql::Result<GqlTaskConnection> {
         let loaders = ctx.data::<GraphQlLoaders>()?;
         let ws_id = Uuid::parse_str(&self.id)?;
-        let tasks = loaders
-            .workspace_tasks
-            .load_one(ws_id)
-            .await
-            .map_err(|e| async_graphql::Error::new(e.to_string()))?
-            .unwrap_or_default();
+        let tasks = if let Some(f) = filter.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let state = ctx.data::<AppState>()?;
+            let actor_id = *ctx.data::<Uuid>()?;
+            state.store.filter_tasks(actor_id, ws_id, f, tz_offset)?
+        } else {
+            loaders
+                .workspace_tasks
+                .load_one(ws_id)
+                .await
+                .map_err(|e| async_graphql::Error::new(e.to_string()))?
+                .unwrap_or_default()
+        };
         loaders.prime_workspace_tasks(&tasks).await;
         let items: Vec<GqlTask> = tasks.into_iter().map(GqlTask::from).collect();
         Ok(paginate_tasks(items, first, after, offset))
@@ -652,6 +660,35 @@ impl GqlWorkspace {
         let state = ctx.data::<AppState>()?;
         let ws_id = Uuid::parse_str(&self.id)?;
         Ok(state.store.list_workspace_labels(ws_id)?)
+    }
+
+    /// Saved filters belonging to this workspace.
+    async fn filters(
+        &self,
+        ctx: &Context<'_>,
+        tz_offset: Option<i32>,
+    ) -> async_graphql::Result<Vec<GqlSavedFilter>> {
+        let state = ctx.data::<AppState>()?;
+        let actor_id = *ctx.data::<Uuid>()?;
+        let ws_id = Uuid::parse_str(&self.id)?;
+        Ok(state
+            .store
+            .list_workspace_filters(actor_id, ws_id, tz_offset)?)
+    }
+
+    /// Count open tasks matching each arbitrary filter query in a single pass.
+    async fn filter_counts(
+        &self,
+        ctx: &Context<'_>,
+        queries: Vec<String>,
+        tz_offset: Option<i32>,
+    ) -> async_graphql::Result<Vec<i64>> {
+        let state = ctx.data::<AppState>()?;
+        let actor_id = *ctx.data::<Uuid>()?;
+        let ws_id = Uuid::parse_str(&self.id)?;
+        Ok(state
+            .store
+            .count_filter_queries(actor_id, ws_id, &queries, tz_offset)?)
     }
 
     /// Deleted tasks in this workspace (for Trash view).
@@ -944,6 +981,58 @@ impl GqlWorkspaceMutation {
         Ok(state
             .store
             .create_workspace_label(actor_id, self.workspace_id, clean, color.as_deref())?)
+    }
+
+    async fn create_filter(
+        &self,
+        ctx: &Context<'_>,
+        name: String,
+        query: String,
+        color: Option<String>,
+    ) -> async_graphql::Result<GqlSavedFilter> {
+        let state = ctx.data::<AppState>()?;
+        let actor_id = *ctx.data::<Uuid>()?;
+        Ok(state.store.create_workspace_filter(
+            actor_id,
+            self.workspace_id,
+            &name,
+            &query,
+            color.as_deref(),
+        )?)
+    }
+
+    async fn update_filter(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        name: Option<String>,
+        query: Option<String>,
+        color: Option<String>,
+    ) -> async_graphql::Result<GqlSavedFilter> {
+        let state = ctx.data::<AppState>()?;
+        let actor_id = *ctx.data::<Uuid>()?;
+        let fid = Uuid::parse_str(&id)?;
+        Ok(state.store.update_workspace_filter(
+            actor_id,
+            self.workspace_id,
+            fid,
+            name.as_deref(),
+            query.as_deref(),
+            color.as_deref(),
+        )?)
+    }
+
+    async fn delete_filter(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+    ) -> async_graphql::Result<bool> {
+        let state = ctx.data::<AppState>()?;
+        let actor_id = *ctx.data::<Uuid>()?;
+        let fid = Uuid::parse_str(&id)?;
+        Ok(state
+            .store
+            .delete_workspace_filter(actor_id, self.workspace_id, fid)?)
     }
 
     async fn delete_task(

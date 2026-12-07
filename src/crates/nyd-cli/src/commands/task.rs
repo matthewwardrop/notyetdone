@@ -83,15 +83,22 @@ pub async fn handle_task(
                 None
             };
 
+            let mut filter_parts = Vec::new();
+            if let Some(pid) = proj_id {
+                filter_parts.push(format!("projects:`{pid}`"));
+            }
+            if let Some(s) = status {
+                filter_parts.push(format!("status:`{}`", s));
+            }
+            if let Some(d) = due {
+                let parsed = parse_due_date(&d);
+                filter_parts.push(format!("(due:`{parsed}` | due before: `{parsed}`)"));
+            }
+
             let filter = TaskFilter {
                 workspace_id: ws_id.clone(),
-                project_id: proj_id,
-                include_descendant_projects: true,
-                tag_id: None,
-                assignee_id: None,
-                status,
-                due_before: due.as_deref().map(parse_due_date),
                 include_deleted: all,
+                filter: (!filter_parts.is_empty()).then(|| filter_parts.join(" & ")),
             };
 
             let mut tasks = client.query_tasks(filter)?;

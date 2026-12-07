@@ -57,7 +57,9 @@ export function SettingsModal({
   setServerUrl,
   setShowApiToken,
   setShowSettingsModal,
+  setTzOverride,
   setWorkspaceId,
+  tzOverride = 'auto',
   showApiToken,
   showSettingsModal,
   workspaceId,
@@ -205,6 +207,42 @@ export function SettingsModal({
                 </p>
               </div>
             )}
+
+            <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
+              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>
+                Timezone for Date Filters
+              </label>
+              <select
+                value={tzOverride}
+                onChange={(e) => setTzOverride && setTzOverride(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  border: '1px solid var(--border-strong)',
+                  background: 'var(--bg-primary)',
+                  color: 'var(--text-primary)',
+                  fontSize: 13,
+                }}
+              >
+                <option value="auto">
+                  Auto (Browser Local: UTC{-(new Date().getTimezoneOffset()) >= 0 ? '+' : ''}
+                  {(-(new Date().getTimezoneOffset()) / 60).toFixed(1).replace(/\.0$/, '')})
+                </option>
+                <option value="0">UTC (UTC+0)</option>
+                <option value="-480">Pacific Time (UTC-8)</option>
+                <option value="-420">Mountain Time / PDT (UTC-7)</option>
+                <option value="-360">Central Time (UTC-6)</option>
+                <option value="-300">Eastern Time (UTC-5)</option>
+                <option value="-240">EDT / Atlantic (UTC-4)</option>
+                <option value="60">Central European (UTC+1)</option>
+                <option value="120">CEST / EET (UTC+2)</option>
+                <option value="330">India (UTC+5:30)</option>
+                <option value="480">China / Singapore (UTC+8)</option>
+                <option value="540">Japan / Korea (UTC+9)</option>
+                <option value="600">Sydney AEST (UTC+10)</option>
+              </select>
+            </div>
 
             <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
               <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>

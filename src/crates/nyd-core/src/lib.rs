@@ -1,5 +1,6 @@
 pub mod document;
 pub mod dto;
+pub mod filter;
 pub mod fractional_index;
 pub mod hierarchy;
 pub mod plugins;
@@ -16,6 +17,10 @@ pub use document::{
 pub use dto::{
     CreateProjectInput, CreateTaskInput, ProjectView, SyncEntityStore, TaskDeadlineView,
     TaskDueView, TaskDurationView, TaskView, UpdateProjectInput, UpdateTaskInput,
+};
+pub use filter::{
+    evaluate_filter, parse_filter, parse_human_date, parse_human_date_with_tz, DateQualifier,
+    FieldKey, FilterContext, FilterError, FilterExpr, ParsedDate,
 };
 pub use fractional_index::fractional_index_between;
 pub use hierarchy::{

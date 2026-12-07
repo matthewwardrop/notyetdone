@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
@@ -12,7 +12,7 @@ use crate::router::AppState;
 use crate::store::{ServerStore, ServerWorkspaceStore};
 use crate::graphql::GqlWorkspace;
 use crate::types::{
-    AdminUserView, ApiTokenView, CreatedApiToken,
+    AdminUserView, ApiTokenView, CreatedApiToken, GqlSavedFilter,
     MeView, RegisteredUserResponse, ServerConfigView, WorkspaceMemberDetailView, WorkspaceRole,
 };
 
@@ -466,14 +466,97 @@ pub struct RestPatchTaskBody {
     pub remove_tags: Vec<String>,
 }
 
+#[derive(Deserialize, Default)]
+pub struct RestListTasksQuery {
+    pub filter: Option<String>,
+    pub tz_offset: Option<i32>,
+}
+
 pub async fn rest_list_tasks(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(ws_id): Path<Uuid>,
+    Query(query): Query<RestListTasksQuery>,
 ) -> Result<Json<Vec<TaskView>>, ServerError> {
     let actor_id = extract_actor_id(&state.store, &headers)?;
-    let tasks = state.store.list_tasks(actor_id, ws_id)?;
+    let tasks = match query.filter.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(f) => state.store.filter_tasks(actor_id, ws_id, f, query.tz_offset)?,
+        None => state.store.list_tasks(actor_id, ws_id)?,
+    };
     Ok(Json(tasks))
+}
+
+#[derive(Deserialize)]
+pub struct RestCreateFilterBody {
+    pub name: String,
+    pub query: String,
+    pub color: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct RestPatchFilterBody {
+    pub name: Option<String>,
+    pub query: Option<String>,
+    pub color: Option<String>,
+}
+
+pub async fn rest_list_filters(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(ws_id): Path<Uuid>,
+) -> Result<Json<Vec<GqlSavedFilter>>, ServerError> {
+    let actor_id = extract_actor_id(&state.store, &headers)?;
+    let filters = state.store.list_workspace_filters(actor_id, ws_id, None)?;
+    Ok(Json(filters))
+}
+
+pub async fn rest_create_filter(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(ws_id): Path<Uuid>,
+    Json(body): Json<RestCreateFilterBody>,
+) -> Result<(StatusCode, Json<GqlSavedFilter>), ServerError> {
+    let actor_id = extract_actor_id(&state.store, &headers)?;
+    let created = state.store.create_workspace_filter(
+        actor_id,
+        ws_id,
+        &body.name,
+        &body.query,
+        body.color.as_deref(),
+    )?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+pub async fn rest_patch_filter(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((ws_id, filter_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<RestPatchFilterBody>,
+) -> Result<Json<GqlSavedFilter>, ServerError> {
+    let actor_id = extract_actor_id(&state.store, &headers)?;
+    let updated = state.store.update_workspace_filter(
+        actor_id,
+        ws_id,
+        filter_id,
+        body.name.as_deref(),
+        body.query.as_deref(),
+        body.color.as_deref(),
+    )?;
+    Ok(Json(updated))
+}
+
+pub async fn rest_delete_filter(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((ws_id, filter_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ServerError> {
+    let actor_id = extract_actor_id(&state.store, &headers)?;
+    let deleted = state.store.delete_workspace_filter(actor_id, ws_id, filter_id)?;
+    if deleted {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ServerError::NotFound("saved filter not found".into()))
+    }
 }
 
 pub async fn rest_list_projects(

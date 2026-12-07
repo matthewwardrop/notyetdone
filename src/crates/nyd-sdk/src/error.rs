@@ -13,6 +13,8 @@ pub enum SdkError {
     InvalidUuid(String),
     #[error("Entity not found: {0}")]
     NotFound(String),
+    #[error("Invalid input: {0}")]
+    InvalidInput(String),
 }
 
 impl From<rusqlite::Error> for SdkError {
@@ -30,5 +32,11 @@ impl From<nyd_core::CoreError> for SdkError {
 impl From<nyd_core::SyncError> for SdkError {
     fn from(e: nyd_core::SyncError) -> Self {
         SdkError::Sync(e.to_string())
+    }
+}
+
+impl From<nyd_core::FilterError> for SdkError {
+    fn from(e: nyd_core::FilterError) -> Self {
+        SdkError::InvalidInput(e.to_string())
     }
 }

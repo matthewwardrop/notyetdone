@@ -193,25 +193,14 @@ export function AppHeader({
             )}
           </div>
 
-          <div className="header-search header-search-desktop">
-            <span className="search-icon-pos">
-              <SearchIcon size={14} />
-            </span>
-            <input
-              type="text"
-              placeholder="Search tasks..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
         </div>
 
         <div className="header-right">
-          {/* Mobile Search Toggle Icon */}
+          {/* Mobile Search Toggle Icon -> Navigate to Search view */}
           <button
-            className={`header-icon-btn header-search-mobile-btn ${mobileSearchOpen ? 'active' : ''}`}
+            className="header-icon-btn header-search-mobile-btn"
             title="Search tasks"
-            onClick={() => setMobileSearchOpen((v) => !v)}
+            onClick={() => handleNavigate('search')}
           >
             <SearchIcon size={18} />
           </button>
@@ -320,41 +309,6 @@ export function AppHeader({
           )}
         </div>
       </header>
-
-      {/* Mobile Expandable Search Bar underneath header */}
-      {mobileSearchOpen && (
-        <div className="mobile-search-bar">
-          <SearchIcon size={15} color="var(--text-muted)" />
-          <input
-            type="text"
-            className="mobile-search-input"
-            placeholder="Search tasks..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            autoFocus
-          />
-          {searchQuery && (
-            <button
-              className="mobile-search-clear-btn"
-              type="button"
-              onClick={() => setSearchQuery('')}
-            >
-              ×
-            </button>
-          )}
-          <button
-            className="mobile-search-close-btn"
-            type="button"
-            onClick={() => {
-              setMobileSearchOpen(false);
-              setSearchQuery('');
-            }}
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-
     </>
   );
 }

@@ -567,6 +567,34 @@ impl ServerStore {
         Ok(out)
     }
 
+    pub fn filter_tasks(
+        &self,
+        actor_id: Uuid,
+        workspace_id: Uuid,
+        filter_str: &str,
+        tz_offset_minutes: Option<i32>,
+    ) -> Result<Vec<TaskView>, ServerError> {
+        let trimmed = filter_str.trim();
+        if trimmed.is_empty() {
+            return self.list_tasks(actor_id, workspace_id);
+        }
+        let expr = nyd_core::parse_filter(trimmed)
+            .map_err(|e| ServerError::BadRequest(format!("invalid filter: {e}")))?;
+
+        let tasks = self.list_tasks(actor_id, workspace_id)?;
+        let ctx = self.build_filter_context(actor_id, workspace_id, tz_offset_minutes.unwrap_or(0))?;
+
+        let mut out = Vec::with_capacity(tasks.len());
+        for t in tasks {
+            let matched = nyd_core::evaluate_filter(&expr, &t, &ctx)
+                .map_err(|e| ServerError::BadRequest(format!("invalid filter: {e}")))?;
+            if matched {
+                out.push(t);
+            }
+        }
+        Ok(out)
+    }
+
     pub fn list_deleted_tasks(
         &self,
         actor_id: Uuid,

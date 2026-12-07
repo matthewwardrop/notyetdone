@@ -131,6 +131,18 @@ diesel::table! {
 }
 
 diesel::table! {
+    workspace_filters (id) {
+        id -> Text,
+        workspace_id -> Text,
+        name -> Text,
+        query -> Text,
+        color -> Nullable<Text>,
+        created_at -> Text,
+        updated_at -> Text,
+    }
+}
+
+diesel::table! {
     server_config (key) {
         key -> Text,
         value -> Text,
@@ -154,6 +166,7 @@ diesel::joinable!(workspace_members -> workspaces (workspace_id));
 diesel::joinable!(workspace_members -> users (user_id));
 diesel::joinable!(documents -> workspaces (workspace_id));
 diesel::joinable!(workspace_labels -> workspaces (workspace_id));
+diesel::joinable!(workspace_filters -> workspaces (workspace_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     users,
@@ -167,6 +180,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     task_labels,
     task_assignees,
     workspace_labels,
+    workspace_filters,
     server_config,
     entity_foreign_ids,
 );

@@ -248,5 +248,59 @@ export function attachMethods(TaskDbApiClient) {
     return data.workspace.updateProject;
   },
 
+  async createFilter(workspaceId, { name, query, color = null }) {
+    const mutation = `
+      mutation CreateFilter($wsId: String!, $name: String!, $query: String!, $color: String) {
+        workspace(id: $wsId) {
+          createFilter(name: $name, query: $query, color: $color) {
+            id
+            workspaceId
+            name
+            query
+            color
+            taskCount
+            createdAt
+            updatedAt
+          }
+        }
+      }
+    `;
+    const data = await this.graphql(mutation, { wsId: workspaceId, name, query, color });
+    return data.workspace.createFilter;
+  },
+
+  async updateFilter(workspaceId, filterId, { name = null, query = null, color = null }) {
+    const mutation = `
+      mutation UpdateFilter($wsId: String!, $id: String!, $name: String, $query: String, $color: String) {
+        workspace(id: $wsId) {
+          updateFilter(id: $id, name: $name, query: $query, color: $color) {
+            id
+            workspaceId
+            name
+            query
+            color
+            taskCount
+            createdAt
+            updatedAt
+          }
+        }
+      }
+    `;
+    const data = await this.graphql(mutation, { wsId: workspaceId, id: filterId, name, query, color });
+    return data.workspace.updateFilter;
+  },
+
+  async deleteFilter(workspaceId, filterId) {
+    const mutation = `
+      mutation DeleteFilter($wsId: String!, $id: String!) {
+        workspace(id: $wsId) {
+          deleteFilter(id: $id)
+        }
+      }
+    `;
+    const data = await this.graphql(mutation, { wsId: workspaceId, id: filterId });
+    return data?.workspace?.deleteFilter;
+  },
+
   });
 }

@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::error::SdkError;
 use crate::types::{
-    ProjectView, TaskDeadlineView, TaskDueView, TaskDurationView, TaskFilter, TaskView,
+    ProjectView, SavedFilterView, TaskDeadlineView, TaskDueView, TaskDurationView, TaskView,
 };
 
 pub(crate) fn init_sqlite_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
@@ -126,6 +126,19 @@ pub(crate) fn init_sqlite_schema(conn: &Connection) -> Result<(), rusqlite::Erro
 
          CREATE INDEX IF NOT EXISTS idx_entity_foreign_ids_reverse 
              ON entity_foreign_ids(workspace_id, entity_id);
+
+         CREATE TABLE IF NOT EXISTS workspace_filters (
+             id TEXT PRIMARY KEY,
+             workspace_id TEXT NOT NULL,
+             name TEXT NOT NULL,
+             query TEXT NOT NULL,
+             color TEXT,
+             created_at TEXT NOT NULL,
+             updated_at TEXT NOT NULL
+         );
+
+         CREATE INDEX IF NOT EXISTS idx_workspace_filters_ws
+             ON workspace_filters(workspace_id, created_at);
 
          DROP TABLE IF EXISTS todoist_import_map;",
     )
@@ -631,36 +644,13 @@ pub(crate) fn load_task_sort_key(conn: &Connection, id: Uuid) -> Result<String, 
     .ok_or_else(|| SdkError::NotFound(id.to_string()))
 }
 
-pub(crate) fn load_filtered_tasks(
+pub(crate) fn load_tasks_by_ids(
     conn: &Connection,
     ids: Vec<Uuid>,
-    filter: &TaskFilter,
 ) -> Result<Vec<TaskView>, SdkError> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(ids.len());
     for id in ids {
-        let view = load_task_view(conn, id)?;
-        if let Some(status) = &filter.status {
-            if &view.status != status {
-                continue;
-            }
-        }
-        if let Some(tag) = &filter.tag_id {
-            if !view.tags.contains(tag) {
-                continue;
-            }
-        }
-        if let Some(assignee) = &filter.assignee_id {
-            if !view.assignees.contains(assignee) {
-                continue;
-            }
-        }
-        if let Some(due_before) = &filter.due_before {
-            match &view.due_date {
-                Some(d) if d <= due_before => {}
-                _ => continue,
-            }
-        }
-        out.push(view);
+        out.push(load_task_view(conn, id)?);
     }
     Ok(out)
 }
@@ -692,4 +682,143 @@ pub(crate) fn find_by_foreign_sync_id(
         )
         .optional()?;
     Ok(eid)
+}
+
+pub(crate) fn load_workspace_projects(
+    conn: &Connection,
+    workspace_id: Uuid,
+) -> Result<Vec<ProjectView>, SdkError> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM project_index
+         WHERE workspace_id = ?1 AND deleted = 0
+         ORDER BY sort_key ASC, id ASC",
+    )?;
+    let ids: Vec<Uuid> = stmt
+        .query_map(params![workspace_id.to_string()], |row| {
+            let s: String = row.get(0)?;
+            Ok(Uuid::parse_str(&s).unwrap())
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        out.push(load_project_view(conn, id)?);
+    }
+    Ok(out)
+}
+
+pub(crate) fn list_saved_filters(
+    conn: &Connection,
+    workspace_id: Uuid,
+) -> Result<Vec<SavedFilterView>, SdkError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, workspace_id, name, query, color, created_at, updated_at
+         FROM workspace_filters
+         WHERE workspace_id = ?1
+         ORDER BY created_at ASC, name ASC",
+    )?;
+    let rows = stmt
+        .query_map(params![workspace_id.to_string()], |row| {
+            Ok(SavedFilterView {
+                id: row.get(0)?,
+                workspace_id: row.get(1)?,
+                name: row.get(2)?,
+                query: row.get(3)?,
+                color: row.get(4)?,
+                task_count: 0,
+                created_at: row.get(5)?,
+                updated_at: row.get(6)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+pub(crate) fn insert_saved_filter(
+    conn: &Connection,
+    filter: &SavedFilterView,
+) -> Result<(), SdkError> {
+    conn.execute(
+        "INSERT INTO workspace_filters (id, workspace_id, name, query, color, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            filter.id,
+            filter.workspace_id,
+            filter.name,
+            filter.query,
+            filter.color,
+            filter.created_at,
+            filter.updated_at,
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn update_saved_filter_row(
+    conn: &Connection,
+    workspace_id: &str,
+    filter_id: &str,
+    name: Option<&str>,
+    query: Option<&str>,
+    color: Option<Option<&str>>,
+    updated_at: &str,
+) -> Result<SavedFilterView, SdkError> {
+    let mut existing: SavedFilterView = conn
+        .query_row(
+            "SELECT id, workspace_id, name, query, color, created_at, updated_at
+             FROM workspace_filters
+             WHERE id = ?1 AND workspace_id = ?2",
+            params![filter_id, workspace_id],
+            |row| {
+                Ok(SavedFilterView {
+                    id: row.get(0)?,
+                    workspace_id: row.get(1)?,
+                    name: row.get(2)?,
+                    query: row.get(3)?,
+                    color: row.get(4)?,
+                    task_count: 0,
+                    created_at: row.get(5)?,
+                    updated_at: row.get(6)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or_else(|| SdkError::NotFound(filter_id.to_string()))?;
+
+    if let Some(n) = name {
+        existing.name = n.to_string();
+    }
+    if let Some(q) = query {
+        existing.query = q.to_string();
+    }
+    if let Some(c) = color {
+        existing.color = c.map(str::to_string);
+    }
+    existing.updated_at = updated_at.to_string();
+
+    conn.execute(
+        "UPDATE workspace_filters
+         SET name = ?1, query = ?2, color = ?3, updated_at = ?4
+         WHERE id = ?5 AND workspace_id = ?6",
+        params![
+            existing.name,
+            existing.query,
+            existing.color,
+            existing.updated_at,
+            existing.id,
+            existing.workspace_id,
+        ],
+    )?;
+    Ok(existing)
+}
+
+pub(crate) fn delete_saved_filter_row(
+    conn: &Connection,
+    workspace_id: &str,
+    filter_id: &str,
+) -> Result<bool, SdkError> {
+    let changed = conn.execute(
+        "DELETE FROM workspace_filters WHERE id = ?1 AND workspace_id = ?2",
+        params![filter_id, workspace_id],
+    )?;
+    Ok(changed > 0)
 }
