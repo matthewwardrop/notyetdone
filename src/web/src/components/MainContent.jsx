@@ -5,6 +5,7 @@ import {
   TrashIcon,
   SearchIcon,
   PlusIcon,
+  AtIcon,
   HashIcon,
   ChevronIcon,
   WarningIcon,
@@ -167,11 +168,11 @@ export function MainContent({
                   {currentView === 'trash' && 'Trash'}
                   {currentView.startsWith('label:') && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <FiltersLabelsIcon
+                      <HashIcon
                         size={22}
                         color={labelColorMap[currentView.replace('label:', '').toLowerCase()] || '#eb8909'}
                       />
-                      <span>@{currentView.replace('label:', '')}</span>
+                      <span>{currentView.replace('label:', '')}</span>
                     </span>
                   )}
                   {currentView.startsWith('filter:') && activeSavedFilter && (
@@ -185,7 +186,7 @@ export function MainContent({
                   )}
                   {currentProject && (
                     <>
-                      <HashIcon size={24} color={getProjectColor(currentProject.id)} />
+                      <AtIcon size={24} color={getProjectColor(currentProject.id)} />
                       <span>{currentProject.name}</span>
                       {currentProject.hasCycleConflict && (
                         <span
@@ -387,7 +388,7 @@ export function MainContent({
                     <div className="task-meta">
                       {task.projectName && (
                         <span className="task-tag">
-                          <HashIcon size={12} color={getProjectColor(task.projectId)} />
+                          <AtIcon size={12} color={getProjectColor(task.projectId)} />
                           {task.projectName}
                         </span>
                       )}
@@ -455,7 +456,7 @@ export function MainContent({
                     <input
                       type="text"
                       className="search-view-input"
-                      placeholder="Filter tasks... (e.g. ##Engineering & (@urgent | p1) & !complete)"
+                      placeholder="Filter tasks... (e.g. @@Engineering & (#urgent | p1) & !complete)"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery && setSearchQuery(e.target.value)}
                       autoFocus
@@ -473,7 +474,7 @@ export function MainContent({
                   </div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 8 }}>
                     Supports <code>&amp;</code>, <code>|</code>, <code>!</code>, <code>()</code>,{' '}
-                    <code>#project</code>, <code>##project</code>, <code>@label</code>,{' '}
+                    <code>@project</code>, <code>@@project</code>, <code>#label</code>,{' '}
                     <code>p1</code>–<code>p4</code>, <code>!due</code>,{' '}
                     <code>created before: -4 hours</code>, <code>today at 3pm</code>, and text search.
                     Completed tasks are hidden by default unless you include <code>complete</code>.

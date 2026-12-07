@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   TrashIcon,
   PlusIcon,
-  HashIcon,
+  AtIcon,
   ChevronIcon,
   EditIcon,
   MoveToIcon,
@@ -153,7 +153,7 @@ export function ProjectContextMenu({
                 onClose();
               }}
             >
-              <HashIcon size={14} color="var(--text-muted)" />
+              <AtIcon size={14} color="var(--text-muted)" />
               <span>(None - Root Project)</span>
             </button>
             {validParentCandidates.map((p) => (
@@ -165,7 +165,7 @@ export function ProjectContextMenu({
                   onClose();
                 }}
               >
-                <HashIcon size={14} color={getProjectColor(p.id, projectColors)} />
+                <AtIcon size={14} color={getProjectColor(p.id, projectColors)} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {p.name}
                 </span>

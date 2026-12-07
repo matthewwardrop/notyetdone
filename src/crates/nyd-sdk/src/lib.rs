@@ -128,9 +128,9 @@ mod tests {
         assert_eq!(fts_hits.len(), 1);
         assert_eq!(fts_hits[0].id, t2.id);
 
-        // Rich filter_tasks (##Engineering includes child_proj)
+        // Rich filter_tasks (@@Engineering includes child_proj)
         let filtered = client
-            .filter_tasks(ws_id.clone(), "##Engineering & priority:1, 2".into())
+            .filter_tasks(ws_id.clone(), "@@Engineering & priority:1, 2".into())
             .unwrap();
         assert_eq!(filtered.len(), 2);
 
@@ -139,7 +139,7 @@ mod tests {
             .create_saved_filter(
                 ws_id.clone(),
                 "Eng High".into(),
-                "##Engineering & priority:1".into(),
+                "@@Engineering & priority:1".into(),
                 Some("#3b82f6".into()),
             )
             .unwrap();

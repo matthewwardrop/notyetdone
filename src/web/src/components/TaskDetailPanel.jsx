@@ -1,10 +1,10 @@
 import React from 'react';
 import {
   TodayCalendarIcon,
-  FiltersLabelsIcon,
   CompletedIcon,
   PlusIcon,
   PriorityFlagIcon,
+  AtIcon,
   HashIcon,
   DeadlineIcon,
   BackCaretIcon,
@@ -153,7 +153,7 @@ export function TaskDetailPanel({
                   color: 'var(--text-secondary)',
                 }}
               >
-                <HashIcon
+                <AtIcon
                   size={14}
                   color={getProjectColor(editingTask.projectId || '')}
                 />
@@ -351,7 +351,7 @@ export function TaskDetailPanel({
             {/* Project Picker */}
             <div className="detail-prop-row">
               <div className="detail-prop-label">
-                <HashIcon size={14} />
+                <AtIcon size={14} />
                 <span>Project</span>
               </div>
               <div className="detail-prop-control">
@@ -566,7 +566,7 @@ export function TaskDetailPanel({
             {/* Labels */}
             <div className="detail-prop-row" style={{ alignItems: 'flex-start' }}>
               <div className="detail-prop-label" style={{ paddingTop: 4 }}>
-                <FiltersLabelsIcon size={14} />
+                <HashIcon size={14} />
                 <span>Labels</span>
               </div>
               <div className="detail-labels-container">

@@ -7,7 +7,7 @@ import {
   InboxIcon,
   TodayCalendarIcon,
   PriorityFlagIcon,
-  HashIcon,
+  AtIcon,
   WarningIcon,
   DeadlineIcon,
   GripIcon,
@@ -2775,7 +2775,7 @@ export function App() {
     return (
       <React.Fragment key={proj.id}>
         <SidebarNavItem
-          icon={<HashIcon size={15} color={getProjectColor(proj.id)} />}
+          icon={<AtIcon size={15} color={getProjectColor(proj.id)} />}
           label={proj.name}
           count={count}
           showZeroCount={true}
@@ -3149,7 +3149,7 @@ export function App() {
           key: `proj-${p.id}`,
           title: p.name,
           color: getProjectColor(p.id),
-          icon: <HashIcon size={15} color={getProjectColor(p.id)} />,
+          icon: <AtIcon size={15} color={getProjectColor(p.id)} />,
           tasks: [],
         });
       });
@@ -3801,7 +3801,7 @@ export function App() {
                   handleNavigate(task.projectId);
                 }}
               >
-                <HashIcon size={12} color={getProjectColor(task.projectId)} />
+                <AtIcon size={12} color={getProjectColor(task.projectId)} />
                 {task.projectName}
               </span>
             )}
@@ -3879,7 +3879,7 @@ export function App() {
           }}
         >
           {touchGhostItem.type === 'project' ? (
-            <HashIcon size={16} color={getProjectColor(touchGhostItem.id)} />
+            <AtIcon size={16} color={getProjectColor(touchGhostItem.id)} />
           ) : (
             <GripIcon size={16} />
           )}

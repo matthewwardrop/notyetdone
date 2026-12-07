@@ -29,7 +29,7 @@ NotYetDone implements rich, boolean-logic task filtering in the core library (`n
 
 Example:
 ```text
-(##Engineering | #Design) & (@urgent | p1) & !complete
+(@@Engineering | @Design) & (#urgent | p1) & !complete
 ```
 
 ### 2. Implicit Boolean Clustering
@@ -40,11 +40,11 @@ When adjacent tokens are written without explicit `&` or `|` operators within th
 
 For example:
 ```text
-@work #eng @urgent #ops
+#work @eng #urgent @ops
 ```
 is parsed identically to:
 ```text
-(@work | @urgent) & (#eng | #ops)
+(#work | #urgent) & (@eng | @ops)
 ```
 
 ### 3. Field Selection & Quoting
@@ -65,9 +65,9 @@ is parsed identically to:
 
 | Shorthand | Equivalent | Behavior |
 | :--- | :--- | :--- |
-| `#<project>` | `project:<project>` | Matches tasks directly in `<project>` (case-insensitive name or UUID). Use backticks for spaces: ``#`My Project` ``. |
-| `##<project>` | `projects:<project>` | Matches tasks in `<project>` **and all descendant sub-projects**. |
-| `@<label>` | `label:<label>` | Matches tasks with `<label>` (case-insensitive, matching `TaskView.labels`). |
+| `@<project>` | `project:<project>` | Matches tasks directly in `<project>` (case-insensitive name or UUID). Use backticks for spaces: ``@`My Project` ``. |
+| `@@<project>` | `projects:<project>` | Matches tasks in `<project>` **and all descendant sub-projects**. |
+| `#<label>` | `label:<label>` | Matches tasks with `<label>` (case-insensitive, matching `TaskView.labels`). |
 | `p1` – `p4` | `priority:1` – `priority:4` | Matches task priority `1` (urgent) through `4` (low). |
 
 ### 6. Date Fields & Human Dates
@@ -162,7 +162,7 @@ query {
       color
       taskCount
     }
-    tasks(filter: "##Engineering & !complete", first: 50) {
+    tasks(filter: "@@Engineering & !complete", first: 50) {
       nodes {
         id
         title
@@ -175,11 +175,11 @@ query {
 
 ### SDK (Rust / UniFFI)
 ```rust
-let tasks = client.filter_tasks(workspace_id.clone(), "##Engineering & p1,p2".into())?;
+let tasks = client.filter_tasks(workspace_id.clone(), "@@Engineering & p1,p2".into())?;
 let saved = client.create_saved_filter(
     workspace_id,
     "Urgent Eng".into(),
-    "##Engineering & (@urgent | p1)".into(),
+    "@@Engineering & (#urgent | p1)".into(),
     Some("#dc2626".into()),
 )?;
 ```

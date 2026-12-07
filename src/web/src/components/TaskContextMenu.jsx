@@ -4,7 +4,7 @@ import {
   TodayCalendarIcon,
   TrashIcon,
   PriorityFlagIcon,
-  HashIcon,
+  AtIcon,
   ChevronIcon,
   DeadlineIcon,
   MoreHorizontalIcon,
@@ -307,7 +307,7 @@ export function TaskContextMenu({
                   onClose();
                 }}
               >
-                <HashIcon size={14} color={getProjectColor(proj.id)} />
+                <AtIcon size={14} color={getProjectColor(proj.id)} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {proj.name}
                 </span>

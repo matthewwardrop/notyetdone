@@ -148,9 +148,9 @@ enum LexToken {
     Bang(usize),
     Colon(usize),
     Comma(usize),
-    Hash(usize),       // #
-    DoubleHash(usize), // ##
-    At(usize),         // @
+    Hash(usize),     // # (label)
+    At(usize),       // @ (project)
+    DoubleAt(usize), // @@ (project + descendants)
     Quoted {
         text: String,
         is_backtick: bool,
@@ -173,8 +173,8 @@ impl LexToken {
             | LexToken::Colon(p)
             | LexToken::Comma(p)
             | LexToken::Hash(p)
-            | LexToken::DoubleHash(p)
             | LexToken::At(p)
+            | LexToken::DoubleAt(p)
             | LexToken::Quoted { pos: p, .. }
             | LexToken::Word { pos: p, .. } => *p,
         }
@@ -224,17 +224,17 @@ fn tokenize(input: &str) -> Result<Vec<LexToken>, FilterError> {
                 i += 1;
             }
             '@' => {
-                tokens.push(LexToken::At(pos));
-                i += 1;
-            }
-            '#' => {
-                if i + 1 < bytes.len() && bytes[i + 1] == b'#' {
-                    tokens.push(LexToken::DoubleHash(pos));
+                if i + 1 < bytes.len() && bytes[i + 1] == b'@' {
+                    tokens.push(LexToken::DoubleAt(pos));
                     i += 2;
                 } else {
-                    tokens.push(LexToken::Hash(pos));
+                    tokens.push(LexToken::At(pos));
                     i += 1;
                 }
+            }
+            '#' => {
+                tokens.push(LexToken::Hash(pos));
+                i += 1;
             }
             '`' | '"' => {
                 let delim = ch;
@@ -443,8 +443,8 @@ impl Parser {
                 | LexToken::Or(_)
                 | LexToken::Bang(_)
                 | LexToken::Hash(_)
-                | LexToken::DoubleHash(_)
                 | LexToken::At(_)
+                | LexToken::DoubleAt(_)
                 | LexToken::Quoted { .. },
             ) => true,
             Some(LexToken::Word { text, .. }) => {
@@ -482,9 +482,9 @@ impl Parser {
                     _ => Err(FilterError::UnmatchedParen(pos)),
                 }
             }
-            Some(LexToken::Hash(pos)) => {
+            Some(LexToken::At(pos)) => {
                 self.next();
-                let val = self.parse_single_value("#", pos)?;
+                let val = self.parse_single_value("@", pos)?;
                 Ok((
                     FilterExpr::FieldMatch {
                         field: FieldKey::Project,
@@ -493,9 +493,9 @@ impl Parser {
                     TokenCategory::Field(FieldKey::Project),
                 ))
             }
-            Some(LexToken::DoubleHash(pos)) => {
+            Some(LexToken::DoubleAt(pos)) => {
                 self.next();
-                let val = self.parse_single_value("##", pos)?;
+                let val = self.parse_single_value("@@", pos)?;
                 Ok((
                     FilterExpr::FieldMatch {
                         field: FieldKey::Projects,
@@ -504,9 +504,9 @@ impl Parser {
                     TokenCategory::Field(FieldKey::Projects),
                 ))
             }
-            Some(LexToken::At(pos)) => {
+            Some(LexToken::Hash(pos)) => {
                 self.next();
-                let val = self.parse_single_value("@", pos)?;
+                let val = self.parse_single_value("#", pos)?;
                 Ok((
                     FilterExpr::FieldMatch {
                         field: FieldKey::Label,
@@ -1419,7 +1419,7 @@ mod tests {
         t2.priority = Some(2);
         t2.labels = vec!["work".into()];
 
-        let expr = parse_filter("(@errands | @work) & !priority:2").unwrap();
+        let expr = parse_filter("(#errands | #work) & !priority:2").unwrap();
         assert!(evaluate_filter(&expr, &t1, &ctx).unwrap());
         assert!(!evaluate_filter(&expr, &t2, &ctx).unwrap());
     }
@@ -1427,7 +1427,7 @@ mod tests {
     #[test]
     fn test_implicit_or_and_clustering() {
         // Non-adjacent tokens of the same type within the same group are OR'd
-        let expr = parse_filter("@work #eng @urgent #ops").unwrap();
+        let expr = parse_filter("#work @eng #urgent @ops").unwrap();
         assert_eq!(
             expr,
             FilterExpr::And(vec![
@@ -1519,10 +1519,10 @@ mod tests {
         let mut t_child = make_task("1", "DB migration");
         t_child.project_id = Some("00000000-0000-0000-0000-000000000011".into());
 
-        let direct = parse_filter("#Engineering").unwrap();
+        let direct = parse_filter("@Engineering").unwrap();
         assert!(!evaluate_filter(&direct, &t_child, &ctx).unwrap());
 
-        let tree = parse_filter("##Engineering").unwrap();
+        let tree = parse_filter("@@Engineering").unwrap();
         assert!(evaluate_filter(&tree, &t_child, &ctx).unwrap());
     }
 

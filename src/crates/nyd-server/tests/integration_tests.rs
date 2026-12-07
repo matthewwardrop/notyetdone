@@ -1751,10 +1751,10 @@ async fn test_rich_task_filtering_and_saved_filters_rest_and_graphql() {
         .command_create_task(user_id, ws_id, Some(Uuid::parse_str(&p_child.id).unwrap()), "Write migration", "SQLite schema", Some(2))
         .unwrap();
 
-    // 3. REST GET /v1/workspaces/:ws_id/tasks?filter=##Engineering & !@urgent
+    // 3. REST GET /v1/workspaces/:ws_id/tasks?filter=@@Engineering & !#urgent
     let rest_req = Request::builder()
         .method("GET")
-        .uri(format!("/v1/workspaces/{}/tasks?filter=%23%23Engineering%20%26%20!%40urgent", ws_id))
+        .uri(format!("/v1/workspaces/{}/tasks?filter=%40%40Engineering%20%26%20!%23urgent", ws_id))
         .header("authorization", &auth_header)
         .body(Body::empty())
         .unwrap();
@@ -1774,7 +1774,7 @@ async fn test_rich_task_filtering_and_saved_filters_rest_and_graphql() {
         .body(Body::from(
             serde_json::json!({
                 "name": "Urgent Eng",
-                "query": "##Engineering & @urgent",
+                "query": "@@Engineering & #urgent",
                 "color": "#ef4444"
             })
             .to_string(),
@@ -1795,7 +1795,7 @@ async fn test_rich_task_filtering_and_saved_filters_rest_and_graphql() {
         .body(Body::from(
             serde_json::json!({
                 "query": format!(
-                    r###"query {{ workspace(id: "{}") {{ filters {{ id name query }} tasks(filter: "##Engineering & @urgent") {{ nodes {{ title }} }} }} }}"###,
+                    r###"query {{ workspace(id: "{}") {{ filters {{ id name query }} tasks(filter: "@@Engineering & #urgent") {{ nodes {{ title }} }} }} }}"###,
                     ws_id
                 )
             })

@@ -93,7 +93,7 @@ export function FilterModal({
           <input
             type="text"
             className="form-input"
-            placeholder="e.g. ##Engineering & (@urgent | p1) & !complete"
+            placeholder="e.g. @@Engineering & (#urgent | p1) & !complete"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             required
@@ -101,7 +101,7 @@ export function FilterModal({
           />
           <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 6, lineHeight: 1.45 }}>
             Supports <code>&amp;</code>, <code>|</code>, <code>!</code>, <code>()</code>,{' '}
-            <code>#project</code>, <code>##project</code> (with subprojects), <code>@label</code>,{' '}
+            <code>@project</code>, <code>@@project</code> (with subprojects), <code>#label</code>,{' '}
             <code>p1</code>–<code>p4</code>, <code>!due</code>,{' '}
             <code>created before: -4 hours</code>, <code>today at 3pm</code>, and text search.
             Completed tasks are hidden by default unless you include <code>complete</code>.

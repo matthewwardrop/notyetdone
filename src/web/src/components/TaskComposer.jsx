@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   PlusIcon,
-  HashIcon,
+  AtIcon,
   TodayCalendarIcon,
   PRIORITY_META,
 } from '../icons';
@@ -481,7 +481,7 @@ export function TaskComposer({
             </div>
           ) : (
             <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <HashIcon size={12} />
+              <AtIcon size={12} />
               <span>{currentProject?.name}</span>
             </div>
           )}

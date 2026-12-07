@@ -4,6 +4,7 @@ import {
   TodayCalendarIcon,
   UpcomingIcon,
   FiltersLabelsIcon,
+  HashIcon,
   CompletedIcon,
   TrashIcon,
   SearchIcon,
@@ -164,7 +165,7 @@ export function Sidebar({
           <input
             type="text"
             className="sidebar-search-input"
-            placeholder="Filter tasks... (e.g. #work @urgent p1)"
+            placeholder="Filter tasks... (e.g. @work #urgent p1)"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -367,7 +368,7 @@ export function Sidebar({
               allLabels.map((lbl) => (
                 <SidebarNavItem
                   key={lbl.name}
-                  icon={<FiltersLabelsIcon size={16} color={lbl.color || '#eb8909'} />}
+                  icon={<HashIcon size={16} color={lbl.color || '#eb8909'} />}
                   label={lbl.name}
                   isActive={currentView === `label:${lbl.name}`}
                   onClick={() => handleNavigate(`label:${lbl.name}`)}

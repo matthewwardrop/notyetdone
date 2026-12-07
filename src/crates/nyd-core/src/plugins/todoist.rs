@@ -441,13 +441,17 @@ pub fn translate_todoist_filter(query: &str) -> String {
             continue;
         }
 
-        // Handle `#Project`, `##Project`, `@label` (auto-backtick if name contains spaces)
+        // Handle Todoist `#Project` -> `@Project`, `##Project` -> `@@Project`, `@label` -> `#label`
+        // (auto-backtick if name contains spaces)
         if (ch == '#' || ch == '@') && !after_colon {
             if ch == '#' && i + 1 < len && bytes[i + 1] as char == '#' {
-                out.push_str("##");
+                out.push_str("@@");
                 i += 2;
+            } else if ch == '#' {
+                out.push('@');
+                i += 1;
             } else {
-                out.push(ch);
+                out.push('#');
                 i += 1;
             }
             // If already quoted or backticked, let the next iteration handle it
@@ -1176,9 +1180,10 @@ mod tests {
 
         let cases = [
             ("overdue, today", "due before: today | due: today"),
-            ("today & p1 & @urgent", "due: today & p1 & @urgent"),
+            ("today & p1 & @urgent", "due: today & p1 & #urgent"),
             ("no date & !subtask", "!due & !parent"),
-            ("#My Project & due before: +7 days", "#`My Project` & due before: +7 days"),
+            ("#My Project & due before: +7 days", "@`My Project` & due before: +7 days"),
+            ("##Engineering & @urgent", "@@Engineering & #urgent"),
             ("7 days & no labels", "(due: today | (due after: today & due before: +7 days)) & !label"),
             ("assigned to: alice & due on: tomorrow", "assignee: alice & due: tomorrow"),
         ];

@@ -158,6 +158,21 @@ export function TrashIcon({ size = 18, color = '#64748b' }) {
   );
 }
 
+export function AtIcon({ size = 16, color = '#808080' }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
+      <circle cx="12" cy="12" r="4" stroke={color} strokeWidth="2" />
+      <path
+        d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function HashIcon({ size = 16, color = '#808080' }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
