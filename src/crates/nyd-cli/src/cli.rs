@@ -502,7 +502,7 @@ pub enum ImportAction {
         file: Option<std::path::PathBuf>,
 
         /// Todoist personal API token (fetches live tasks & projects if no file provided)
-        #[arg(long, short = 't')]
+        #[arg(long = "todoist-token", short = 't')]
         token: Option<String>,
 
         /// Assign imported tasks to this project ID or name

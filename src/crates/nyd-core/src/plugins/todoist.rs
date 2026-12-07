@@ -422,6 +422,7 @@ pub fn translate_todoist_filter(query: &str) -> String {
                 while i < len && bytes[i].is_ascii_whitespace() {
                     i += 1;
                 }
+                after_colon = false;
             }
             continue;
         }
@@ -461,7 +462,7 @@ pub fn translate_todoist_filter(query: &str) -> String {
             let start = i;
             while i < len {
                 let c = bytes[i] as char;
-                if matches!(c, '&' | '|' | ',' | '(' | ')' | '!' | '#' | '@' | ':') {
+                if matches!(c, '&' | '|' | ',' | '(' | ')' | '!' | '#' | '@') {
                     break;
                 }
                 i += 1;
@@ -469,7 +470,7 @@ pub fn translate_todoist_filter(query: &str) -> String {
             let raw_name = std::str::from_utf8(&bytes[start..i]).unwrap_or("");
             let trimmed = raw_name.trim_end();
             let trailing_ws_len = raw_name.len() - trimmed.len();
-            if trimmed.contains(char::is_whitespace) {
+            if trimmed.contains(char::is_whitespace) || trimmed.contains(':') {
                 out.push('`');
                 out.push_str(trimmed);
                 out.push('`');
@@ -490,7 +491,60 @@ pub fn translate_todoist_filter(query: &str) -> String {
 
         if !after_colon {
             // Check `field:` aliases first
+            if let Some(end) = match_ci_phrase(i, "due before")
+                .or_else(|| match_ci_phrase(i, "date before"))
+            {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    out.push_str("due before:");
+                    i = k + 1;
+                    after_colon = true;
+                    continue;
+                }
+            }
+            if let Some(end) = match_ci_phrase(i, "due after")
+                .or_else(|| match_ci_phrase(i, "date after"))
+            {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    out.push_str("due after:");
+                    i = k + 1;
+                    after_colon = true;
+                    continue;
+                }
+            }
+            if let Some(end) = match_ci_phrase(i, "added before") {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    out.push_str("created before:");
+                    i = k + 1;
+                    after_colon = true;
+                    continue;
+                }
+            }
+            if let Some(end) = match_ci_phrase(i, "added after") {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    out.push_str("created after:");
+                    i = k + 1;
+                    after_colon = true;
+                    continue;
+                }
+            }
             if let Some(end) = match_ci_phrase(i, "due on")
+                .or_else(|| match_ci_phrase(i, "due_date"))
                 .or_else(|| match_ci_phrase(i, "date"))
             {
                 let mut k = end;
@@ -499,6 +553,32 @@ pub fn translate_todoist_filter(query: &str) -> String {
                 }
                 if k < len && bytes[k] == b':' {
                     out.push_str("due:");
+                    i = k + 1;
+                    after_colon = true;
+                    continue;
+                }
+            }
+            if let Some(end) = match_ci_phrase(i, "added on")
+                .or_else(|| match_ci_phrase(i, "added"))
+            {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    out.push_str("created:");
+                    i = k + 1;
+                    after_colon = true;
+                    continue;
+                }
+            }
+            if let Some(end) = match_ci_phrase(i, "labels") {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    out.push_str("label:");
                     i = k + 1;
                     after_colon = true;
                     continue;
@@ -528,7 +608,9 @@ pub fn translate_todoist_filter(query: &str) -> String {
                     continue;
                 }
             }
-            if let Some(end) = match_ci_phrase(i, "created by") {
+            if let Some(end) = match_ci_phrase(i, "created by")
+                .or_else(|| match_ci_phrase(i, "added by"))
+            {
                 let mut k = end;
                 while k < len && bytes[k].is_ascii_whitespace() {
                     k += 1;
@@ -762,7 +844,9 @@ impl Importer for TodoistImporter {
                 .store
                 .upsert_saved_filter(&ws_id, clean_name, &translated_query, hex.as_deref())
             {
-                errors.push(format!("Failed to import filter {}: {e}", clean_name));
+                errors.push(format!(
+                    "Failed to import filter {clean_name} (query `{translated_query}`): {e}"
+                ));
             }
         }
 
