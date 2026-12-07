@@ -242,8 +242,19 @@ impl Importer for TodoistImporter {
             return Err("Input is not valid Todoist JSON data".into());
         }
 
+        let mut inbox_project_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+
         // 1. Import Projects
         for proj in projects {
+            let is_inbox = proj.is_inbox_project == Some(true)
+                || (proj.is_inbox_project.is_none()
+                    && proj.parent_id.is_none()
+                    && proj.name.eq_ignore_ascii_case("Inbox"));
+            if is_inbox {
+                inbox_project_ids.insert(proj.id);
+                continue;
+            }
+
             let existing_id = ctx.store.find_by_foreign_id(&ws_id, "project", "todoist", &proj.id)?;
 
             let parent_id = proj.parent_id
@@ -299,15 +310,24 @@ impl Importer for TodoistImporter {
 
         // 2. Import Tasks
         for task in tasks {
-            let mapped_project = task
+            let is_inbox_task = task
                 .project_id
-                .as_ref()
-                .and_then(|p| {
-                    project_mapping.get(p).cloned().or_else(|| {
-                        ctx.store.find_by_foreign_id(&ws_id, "project", "todoist", p).ok().flatten()
+                .as_deref()
+                .map(|p| inbox_project_ids.contains(p))
+                .unwrap_or(false);
+
+            let mapped_project = if is_inbox_task {
+                None
+            } else {
+                task.project_id
+                    .as_ref()
+                    .and_then(|p| {
+                        project_mapping.get(p).cloned().or_else(|| {
+                            ctx.store.find_by_foreign_id(&ws_id, "project", "todoist", p).ok().flatten()
+                        })
                     })
-                })
-                .or_else(|| ctx.default_project_id.clone());
+                    .or_else(|| ctx.default_project_id.clone())
+            };
 
             let parent_task_id = task.parent_id
                 .as_ref()
@@ -354,7 +374,7 @@ impl Importer for TodoistImporter {
                     title: Some(task.content),
                     description: Some(task.description),
                     project_id: mapped_project,
-                    clear_project: false,
+                    clear_project: is_inbox_task,
                     section_id: None,
                     clear_section: false,
                     status: if task.is_completed { Some("done".into()) } else { Some("todo".into()) },
