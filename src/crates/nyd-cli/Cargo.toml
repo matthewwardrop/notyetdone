@@ -28,7 +28,7 @@ futures-util.workspace = true
 thiserror.workspace = true
 
 [features]
-default = []
+default = ["bundle-ui"]
 server = ["dep:nyd-server"]
 bundle-ui = ["server", "nyd-server/bundle-ui"]
 

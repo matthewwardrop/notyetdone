@@ -10,7 +10,7 @@ name = "nyd-server"
 path = "src/main.rs"
 
 [features]
-default = []
+default = ["bundle-ui"]
 bundle-ui = ["dep:rust-embed", "dep:mime_guess"]
 ui = ["bundle-ui"]
 

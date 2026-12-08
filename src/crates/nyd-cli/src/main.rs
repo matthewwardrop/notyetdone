@@ -33,13 +33,12 @@ async fn run(cli: Cli, config: CliConfig) -> Result<(), Box<dyn std::error::Erro
     if let Command::Serve(serve_args) = cli.command {
         #[cfg(feature = "server")]
         {
-            let mut args = serve_args.args;
-            if let Some(ref p) = cli.db {
-                args.push("--db".to_string());
-                args.push(p.clone());
+            let db_path = config.resolve_db_path(cli.db.as_deref());
+            if let Some(parent) = db_path.parent() {
+                let _ = fs::create_dir_all(parent);
             }
-            let db_path = nyd_server::resolve_db_path(&args);
-            nyd_server::run_server(&args, &db_path).await?;
+            let db_path_str = db_path.to_string_lossy().to_string();
+            nyd_server::run_server(&serve_args.args, &db_path_str).await?;
             return Ok(());
         }
         #[cfg(not(feature = "server"))]
