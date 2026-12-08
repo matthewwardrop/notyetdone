@@ -68,7 +68,17 @@ import { CustomRecurrenceModal } from './components/CustomRecurrenceModal';
 import { ImportModal } from './components/ImportModal';
 import { AddTaskModal } from './components/AddTaskModal';
 
-export { IsoDateInput };
+const MOBILE_MEDIA_QUERY = '(max-width: 768px)';
+
+function isMobileViewport() {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia(MOBILE_MEDIA_QUERY).matches;
+  }
+  return window.innerWidth <= 768;
+}
+
+export { IsoDateInput, isMobileViewport };
 export function App() {
   // Connection / backend mode: 'server' (direct GraphQL/REST) vs 'uniffi' (local python bridge)
   const [backendMode, setBackendMode] = useState(
@@ -156,9 +166,7 @@ export function App() {
   const [tokenRevealModal, setTokenRevealModal] = useState(null);
 
   // App UI state
-  const [sidebarOpen, setSidebarOpen] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth > 768
-  );
+  const [sidebarOpen, setSidebarOpen] = useState(() => !isMobileViewport());
   const [currentView, setCurrentView] = useState(() => {
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search);
@@ -571,7 +579,7 @@ export function App() {
 
   // Browser History & Back Navigation (phone & desktop back buttons)
   useEffect(() => {
-    const isMobile = window.innerWidth <= 768;
+    const isMobile = isMobileViewport();
     const url = new URL(window.location.href);
     const initialTask = url.searchParams.get('task');
     const initialView = url.searchParams.get('view') || currentView;
@@ -627,7 +635,7 @@ export function App() {
     }
 
     const handlePopState = (e) => {
-      const isMobileNow = window.innerWidth <= 768;
+      const isMobileNow = isMobileViewport();
       const state = e.state;
 
       if (!state || !state.taskId) {
@@ -752,7 +760,7 @@ export function App() {
     setClosingTask(null);
     setEditingTaskId(taskId);
 
-    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+    const isMobile = isMobileViewport();
     const url = new URL(window.location.href);
     url.searchParams.set('task', taskId);
     if (currentView) {
@@ -779,7 +787,7 @@ export function App() {
     beginClosingTaskPanel();
     setEditingTaskId(null);
 
-    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+    const isMobile = isMobileViewport();
     const url = new URL(window.location.href);
     url.searchParams.delete('task');
 
@@ -802,7 +810,7 @@ export function App() {
     beginClosingTaskPanel();
     setEditingTaskId(null);
 
-    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+    const isMobile = isMobileViewport();
     const url = new URL(window.location.href);
     url.searchParams.set('view', viewId);
     url.searchParams.delete('task');
@@ -832,7 +840,7 @@ export function App() {
   };
 
   const handleToggleSidebar = () => {
-    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+    const isMobile = isMobileViewport();
     if (isMobile) {
       if (!sidebarOpen) {
         setSidebarOpen(true);
@@ -857,6 +865,7 @@ export function App() {
   };
 
   const handleCloseMobileSidebar = () => {
+    if (!isMobileViewport()) return;
     if (window.history.state?.sidebarOpen && !window.history.state?.isRoot) {
       window.history.back();
     } else {
@@ -3861,7 +3870,7 @@ export function App() {
                       : {}
                   }
                 >
-                  @{l}
+                  #{l}
                 </span>
               );
             })}
