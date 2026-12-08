@@ -1864,7 +1864,7 @@ dependencies = [
 
 [[package]]
 name = "nyd-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "clap",
@@ -1886,7 +1886,7 @@ dependencies = [
 
 [[package]]
 name = "nyd-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "automerge",
  "base64 0.22.1",
@@ -1901,7 +1901,7 @@ dependencies = [
 
 [[package]]
 name = "nyd-sdk"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "automerge",
  "base64 0.22.1",
@@ -1917,7 +1917,7 @@ dependencies = [
 
 [[package]]
 name = "nyd-server"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-graphql",
  "automerge",
