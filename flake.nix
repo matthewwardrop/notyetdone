@@ -16,8 +16,22 @@
         let
           pkgs = pkgsFor system;
           lib = pkgs.lib;
+          nyd-web = pkgs.buildNpmPackage {
+            pname = "nyd-web";
+            version = "0.2.4";
+            src = ./src/web;
+            npmDeps = pkgs.importNpmLock {
+              npmRoot = ./src/web;
+            };
+            npmConfigHook = pkgs.importNpmLock.npmConfigHook;
+            installPhase = ''
+              cp -r dist $out
+            '';
+          };
         in
         {
+          inherit nyd-web;
+
           nyd = pkgs.rustPlatform.buildRustPackage {
             pname = "nyd";
             version = "0.2.4";
@@ -30,12 +44,22 @@
             cargoBuildFlags = [ "-p" "nyd-cli" ];
             cargoTestFlags = [ "-p" "nyd-cli" ];
 
+            preBuild = ''
+              rm -rf src/web/dist
+              cp -r ${nyd-web} src/web/dist
+            '';
+
             nativeBuildInputs = [ pkgs.pkg-config ];
-            buildInputs = [ pkgs.openssl pkgs.sqlite ]
-              ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
-                pkgs.darwin.apple_sdk.frameworks.Security
-                pkgs.darwin.apple_sdk.frameworks.SystemConfiguration
-              ];
+            buildInputs = [
+              pkgs.openssl
+              pkgs.libpq
+              pkgs.sqlite
+            ] ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
+              pkgs.darwin.apple_sdk.frameworks.Security
+              pkgs.darwin.apple_sdk.frameworks.SystemConfiguration
+            ];
+
+            PQ_LIB_DIR = "${pkgs.libpq}/lib";
 
             meta = with lib; {
               description = "Modern local-first task manager and sync CLI";
@@ -56,6 +80,11 @@
 
             cargoBuildFlags = [ "-p" "nyd-server" ];
             cargoTestFlags = [ "-p" "nyd-server" ];
+
+            preBuild = ''
+              rm -rf src/web/dist
+              cp -r ${nyd-web} src/web/dist
+            '';
 
             nativeBuildInputs = [ pkgs.pkg-config ];
             buildInputs = [
