@@ -36,6 +36,9 @@ export function Sidebar({
   handleNavigate,
   handleOpenWorkspaceMembersModal,
   handleSelectWorkspace,
+  handleToggleTaskLabel,
+  handleTouchEndClean,
+  handleTouchStart,
   isSidebarWorkspaceOpen,
   openAuthModal,
   projectTree,
@@ -446,21 +449,91 @@ export function Sidebar({
                 No labels yet
               </div>
             ) : (
-              allLabels.map((lbl) => (
-                <SidebarNavItem
-                  key={lbl.name}
-                  icon={<HashIcon size={16} color={lbl.color || '#eb8909'} />}
-                  label={lbl.name}
-                  isActive={currentView === `label:${lbl.name}`}
-                  onClick={() => handleNavigate(`label:${lbl.name}`)}
-                  onContextMenu={(e) => {
-                    if (!canEditWorkspace || !onLabelContextMenu) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onLabelContextMenu({ label: lbl, x: e.clientX, y: e.clientY });
-                  }}
-                />
-              ))
+              allLabels.map((lbl) => {
+                const isDraggingLabel =
+                  draggedItem?.type === 'label' && draggedItem?.id === lbl.name;
+                const isLabelDropTarget =
+                  dragOverTarget?.type === 'label-target' && dragOverTarget?.id === lbl.name;
+                return (
+                  <SidebarNavItem
+                    key={lbl.name}
+                    icon={<HashIcon size={16} color={lbl.color || '#eb8909'} />}
+                    label={lbl.name}
+                    isActive={currentView === `label:${lbl.name}`}
+                    className={`${isDraggingLabel ? 'is-dragging' : ''} ${
+                      isLabelDropTarget ? 'drop-target-project' : ''
+                    }`.trim()}
+                    data-drag-label-name={lbl.name}
+                    onClick={() => {
+                      if (touchJustDraggedRef.current) return;
+                      handleNavigate(`label:${lbl.name}`);
+                    }}
+                    onContextMenu={(e) => {
+                      if (!canEditWorkspace || !onLabelContextMenu) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onLabelContextMenu({ label: lbl, x: e.clientX, y: e.clientY });
+                    }}
+                    onTouchStart={(e) => {
+                      if (!canEditWorkspace) return;
+                      handleTouchStart?.(e, {
+                        type: 'label',
+                        id: lbl.name,
+                        name: lbl.name,
+                        color: lbl.color,
+                      });
+                    }}
+                    onTouchEnd={handleTouchEndClean}
+                    onTouchCancel={handleTouchEndClean}
+                    draggable={canEditWorkspace}
+                    onDragStart={(e) => {
+                      e.stopPropagation();
+                      e.dataTransfer.setData(
+                        'text/plain',
+                        JSON.stringify({ type: 'label', id: lbl.name })
+                      );
+                      e.dataTransfer.effectAllowed = 'copyMove';
+                      setDraggedItem({
+                        type: 'label',
+                        id: lbl.name,
+                        name: lbl.name,
+                        color: lbl.color,
+                      });
+                    }}
+                    onDragOver={(e) => {
+                      if (draggedItem?.type === 'task') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDragOverTarget({ type: 'label-target', id: lbl.name });
+                        e.dataTransfer.dropEffect = 'copy';
+                      }
+                    }}
+                    onDragLeave={(e) => {
+                      e.stopPropagation();
+                      if (e.currentTarget.contains(e.relatedTarget)) return;
+                      if (
+                        dragOverTarget?.type === 'label-target' &&
+                        dragOverTarget?.id === lbl.name
+                      ) {
+                        setDragOverTarget(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (draggedItem?.type === 'task') {
+                        handleToggleTaskLabel?.(draggedItem.id, lbl.name);
+                      }
+                      setDraggedItem(null);
+                      setDragOverTarget(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedItem(null);
+                      setDragOverTarget(null);
+                    }}
+                  />
+                );
+              })
             )}
           </div>
         </div>
