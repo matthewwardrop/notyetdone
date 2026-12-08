@@ -22,7 +22,7 @@ export function AuthScreen({
   setServerUrl,
   setShowSettingsModal,
 }) {
-  if (backendMode !== 'uniffi' && !currentUser) {
+  if (backendMode !== 'bridge' && !currentUser) {
     if (authStatus.loading) {
       return (
         <div className="login-screen-wrapper">

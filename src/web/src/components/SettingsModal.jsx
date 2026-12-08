@@ -64,19 +64,19 @@ export function SettingsModal({
                   NotYetDone Server
                 </button>
                 <button
-                  className={`btn-secondary ${backendMode === 'uniffi' ? 'active' : ''}`}
+                  className={`btn-secondary ${backendMode === 'bridge' ? 'active' : ''}`}
                   disabled={isEmbedded}
                   style={{
                     flex: 1,
-                    borderColor: backendMode === 'uniffi' ? 'var(--primary-color)' : '',
-                    background: backendMode === 'uniffi' ? 'var(--primary-light)' : '',
+                    borderColor: backendMode === 'bridge' ? 'var(--primary-color)' : '',
+                    background: backendMode === 'bridge' ? 'var(--primary-light)' : '',
                     opacity: isEmbedded ? 0.75 : 1,
                     cursor: isEmbedded ? 'not-allowed' : 'pointer',
                   }}
                   onClick={() => {
                     if (isEmbedded) return;
-                    setBackendMode('uniffi');
-                    localStorage.setItem('nyd_cli_mode', 'uniffi');
+                    setBackendMode('bridge');
+                    localStorage.setItem('nyd_cli_mode', 'bridge');
                   }}
                 >
                   REST Bridge (e.g. CLI)

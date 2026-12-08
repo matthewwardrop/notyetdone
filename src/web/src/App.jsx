@@ -80,15 +80,18 @@ function isMobileViewport() {
 
 export { IsoDateInput, isMobileViewport };
 export function App() {
-  // Connection / backend mode: 'server' (direct GraphQL/REST) vs 'uniffi' (local python bridge)
-  const [backendMode, setBackendMode] = useState(
-    localStorage.getItem('nyd_cli_mode') || 'server'
+  const isEmbedded = !import.meta.env.DEV;
+  // Connection / backend mode: 'server' (direct GraphQL/REST) vs 'bridge' (local REST bridge / CLI)
+  const [backendMode, setBackendMode] = useState(() => {
+    if (isEmbedded) return 'server';
+    const stored = localStorage.getItem('nyd_cli_mode');
+    return stored === 'uniffi' ? 'bridge' : (stored || 'server');
+  });
+  const [serverUrl, setServerUrl] = useState(() =>
+    isEmbedded ? '' : (localStorage.getItem('nyd_server') || '')
   );
-  const [serverUrl, setServerUrl] = useState(
-    localStorage.getItem('nyd_server') || ''
-  );
-  const [bridgeUrl, setBridgeUrl] = useState(
-    localStorage.getItem('nyd_bridge') || 'http://127.0.0.1:5174'
+  const [bridgeUrl, setBridgeUrl] = useState(() =>
+    isEmbedded ? '' : (localStorage.getItem('nyd_bridge') || 'http://127.0.0.1:5174')
   );
   const [workspaceId, setWorkspaceId] = useState(
     localStorage.getItem('nyd_ws') || ''
@@ -985,7 +988,7 @@ export function App() {
   const loadData = async () => {
     const loadId = ++latestLoadIdRef.current;
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         // Query local python bridge running NydClient uniffi bindings
         const res = await fetch(`${bridgeUrl}/api/snapshot`);
         if (!res.ok) throw new Error(`Bridge HTTP ${res.status}`);
@@ -997,7 +1000,7 @@ export function App() {
         setWorkspaceFilters(data.filters || []);
         setSyncWatermark(data.info?.lastSeenSeq || 0);
         setWorkspaceMeta({
-          name: 'Local UniFFI Replica',
+          name: 'Local Bridge Replica',
           id: data.info?.workspaceId,
           dirtyCount: data.info?.dirtyCount,
           dbPath: data.info?.dbPath,
@@ -1006,7 +1009,7 @@ export function App() {
           setWorkspacesList(data.workspaces);
         } else {
           setWorkspacesList([
-            { id: data.info?.workspaceId || workspaceId, name: 'Local UniFFI Replica' },
+            { id: data.info?.workspaceId || workspaceId, name: 'Local Bridge Replica' },
           ]);
         }
       } else {
@@ -1084,24 +1087,27 @@ export function App() {
   };
 
   const checkAuthInitial = async (explicitToken) => {
-    if (backendMode === 'uniffi') {
+    if (backendMode === 'bridge' && (!isEmbedded || bridgeUrl === '')) {
       setAuthStatus({ loading: false, needsSetup: false, userCount: 1, allowRegistration: true });
       setServerConnectionError(null);
       return;
     }
     setAuthStatus((prev) => ({ ...prev, loading: true }));
-    if (!localStorage.getItem('nyd_cli_mode')) {
+    if (isEmbedded || !localStorage.getItem('nyd_cli_mode')) {
       try {
         const probe = await fetch('/api/snapshot');
         if (probe.ok) {
           setBridgeUrl('');
-          setBackendMode('uniffi');
+          setBackendMode('bridge');
           setAuthStatus({ loading: false, needsSetup: false, userCount: 1, allowRegistration: true });
           setServerConnectionError(null);
           return;
         }
       } catch {
         // Not a local CLI bridge server; fall through to standard server auth check.
+      }
+      if (isEmbedded && backendMode === 'bridge') {
+        setBackendMode('server');
       }
     }
     try {
@@ -1197,7 +1203,7 @@ export function App() {
   }, [serverUrl, backendMode]);
 
   useEffect(() => {
-    if (backendMode === 'uniffi') {
+    if (backendMode === 'bridge') {
       loadData();
       const interval = setInterval(loadData, 8000);
       return () => clearInterval(interval);
@@ -1242,7 +1248,7 @@ export function App() {
   const handleSync = async () => {
     setIsSyncing(true);
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         const res = await fetch(`${bridgeUrl}/api/sync`, { method: 'POST' });
         if (!res.ok) throw new Error(`Bridge sync failed: ${res.statusText}`);
         const data = await res.json();
@@ -1776,7 +1782,7 @@ export function App() {
     }
 
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await fetch(`${bridgeUrl}/api/tasks/${task.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -1837,7 +1843,7 @@ export function App() {
 
     try {
       let created = null;
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         const res = await fetch(`${bridgeUrl}/api/tasks`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1983,7 +1989,7 @@ export function App() {
       if (editingTaskId && idSet.has(editingTaskId)) {
         handleCloseTaskDetail();
       }
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await Promise.all(
           ids.map((id) => fetch(`${bridgeUrl}/api/tasks/${id}`, { method: 'DELETE' }))
         );
@@ -2005,7 +2011,7 @@ export function App() {
       if (taskToRestore) {
         setTasks((prev) => [...prev, { ...taskToRestore, deleted: false }]);
       }
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         loadData();
       } else {
         await client.restoreTask(workspaceId, taskId);
@@ -2027,7 +2033,7 @@ export function App() {
       await Promise.all(
         list.map(async (task) => {
           let created = null;
-          if (backendMode === 'uniffi') {
+          if (backendMode === 'bridge') {
             const res = await fetch(`${bridgeUrl}/api/tasks`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -2142,7 +2148,7 @@ export function App() {
       })
     );
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await Promise.all(
           ids.map((id) =>
             fetch(`${bridgeUrl}/api/tasks/${id}`, {
@@ -2215,7 +2221,7 @@ export function App() {
     );
 
     try {
-      if (backendMode !== 'uniffi') {
+      if (backendMode !== 'bridge') {
         const updated = await client.updateTask(workspaceId, taskId, {
           dueString: ruleString || '',
           isRecurring: isRec,
@@ -2250,7 +2256,7 @@ export function App() {
     if (!newProjectName.trim()) return;
     try {
       let created;
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         const res = await fetch(`${bridgeUrl}/api/projects`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2312,7 +2318,7 @@ export function App() {
         }
       }
 
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await fetch(`${bridgeUrl}/api/projects/${projId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -2341,7 +2347,7 @@ export function App() {
       return;
     }
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await fetch(`${bridgeUrl}/api/projects/${projectId}`, {
           method: 'DELETE',
         });
@@ -2360,7 +2366,7 @@ export function App() {
   const handleMoveProject = async (projectId, targetParentId) => {
     if (!canEditWorkspace) return;
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await fetch(`${bridgeUrl}/api/projects/${projectId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -2427,7 +2433,7 @@ export function App() {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        if (backendMode === 'uniffi') {
+        if (backendMode === 'bridge') {
           const res = await fetch(
             `${bridgeUrl}/api/tasks?filter=${encodeURIComponent(activeFilterQuery)}`
           );
@@ -2467,7 +2473,7 @@ export function App() {
   const handleSaveFilter = async ({ id, name, query, color }) => {
     setFilterModalError('');
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         const url = id ? `${bridgeUrl}/api/filters/${id}` : `${bridgeUrl}/api/filters`;
         const res = await fetch(url, {
           method: id ? 'PATCH' : 'POST',
@@ -2500,7 +2506,7 @@ export function App() {
 
   const handleDeleteFilter = async (flt) => {
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         const res = await fetch(`${bridgeUrl}/api/filters/${flt.id}`, { method: 'DELETE' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
       } else {
@@ -2517,7 +2523,7 @@ export function App() {
 
   const handleChangeFilterColor = async (flt, color) => {
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         const res = await fetch(`${bridgeUrl}/api/filters/${flt.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -2546,7 +2552,7 @@ export function App() {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        if (backendMode === 'uniffi') {
+        if (backendMode === 'bridge') {
           const [filtersRes, countsRes] = await Promise.all([
             fetch(`${bridgeUrl}/api/filters`),
             fetch(`${bridgeUrl}/api/filter-counts`, {
@@ -2741,7 +2747,7 @@ export function App() {
       })
     );
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await Promise.all(
           ids.map((id) =>
             fetch(`${bridgeUrl}/api/tasks/${id}`, {
@@ -2778,7 +2784,7 @@ export function App() {
     if (!existing) {
       setWorkspaceLabels((prev) => [...prev, { name: labelName, color: color || null }]);
       try {
-        if (backendMode !== 'uniffi') {
+        if (backendMode !== 'bridge') {
           await client.createLabel(workspaceId, labelName, color || null);
         }
       } catch (err) {
@@ -2803,7 +2809,7 @@ export function App() {
       return [...prev, { name: lbl.name, color }];
     });
     try {
-      if (backendMode !== 'uniffi') {
+      if (backendMode !== 'bridge') {
         await client.createLabel(workspaceId, lbl.name, color);
       }
     } catch (err) {
@@ -2816,7 +2822,7 @@ export function App() {
       prev.filter((l) => l.name.toLowerCase() !== lbl.name.toLowerCase())
     );
     try {
-      if (backendMode !== 'uniffi') {
+      if (backendMode !== 'bridge') {
         await client.deleteLabel(workspaceId, lbl.name);
       }
       if (currentView === `label:${lbl.name}`) {
@@ -3451,7 +3457,7 @@ export function App() {
   const handleSaveDescription = async (taskId, desc) => {
     if (!canEditWorkspace) return;
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await fetch(`${bridgeUrl}/api/tasks/${taskId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -3485,7 +3491,7 @@ export function App() {
     );
 
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await Promise.all(
           ids.map((id) =>
             fetch(`${bridgeUrl}/api/tasks/${id}`, {
@@ -3548,7 +3554,7 @@ export function App() {
     );
 
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await Promise.all(
           draggedTasks.map((dt) =>
             fetch(`${bridgeUrl}/api/tasks/${dt.id}`, {
@@ -3593,7 +3599,7 @@ export function App() {
     );
 
     try {
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await fetch(`${bridgeUrl}/api/projects/${draggedProjId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -3653,7 +3659,7 @@ export function App() {
       );
 
       try {
-        if (backendMode === 'uniffi') {
+        if (backendMode === 'bridge') {
           await fetch(`${bridgeUrl}/api/projects/${draggedProjId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -3733,7 +3739,7 @@ export function App() {
         updatePayload.clearParent = true;
       }
 
-      if (backendMode === 'uniffi') {
+      if (backendMode === 'bridge') {
         await fetch(`${bridgeUrl}/api/projects/${draggedProjId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -4126,7 +4132,7 @@ export function App() {
     );
   };
 
-  if (backendMode !== 'uniffi' && !currentUser) {
+  if (backendMode !== 'bridge' && !currentUser) {
     return (
       <AuthScreen authScreenError={authScreenError} authScreenForm={authScreenForm} authScreenLoading={authScreenLoading} authScreenTab={authScreenTab} authStatus={authStatus} backendMode={backendMode} checkAuthInitial={checkAuthInitial} currentUser={currentUser} handleAuthScreenLogin={handleAuthScreenLogin} handleAuthScreenSignup={handleAuthScreenSignup} handleAuthScreenToken={handleAuthScreenToken} serverConnectionError={serverConnectionError} serverUrl={serverUrl} setAuthScreenError={setAuthScreenError} setAuthScreenForm={setAuthScreenForm} setAuthScreenTab={setAuthScreenTab} setServerConnectionError={setServerConnectionError} setServerUrl={setServerUrl} setShowSettingsModal={setShowSettingsModal} />
     );

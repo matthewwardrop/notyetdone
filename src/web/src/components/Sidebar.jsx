@@ -571,12 +571,12 @@ export function Sidebar({
                   width: 8,
                   height: 8,
                   borderRadius: '50%',
-                  background: backendMode === 'uniffi' ? '#10b981' : '#60a5fa',
+                  background: backendMode === 'bridge' ? '#10b981' : '#60a5fa',
                   flexShrink: 0,
                 }}
               />
               <span className="sidebar-mode-name">
-                {backendMode === 'uniffi' ? 'UniFFI Bridge' : 'Server API'}
+                {backendMode === 'bridge' ? 'REST Bridge' : 'Server API'}
               </span>
               {syncWatermark !== null && (
                 <span className="sidebar-mode-seq">#{syncWatermark}</span>

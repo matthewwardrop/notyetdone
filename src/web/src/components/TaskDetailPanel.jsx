@@ -253,7 +253,7 @@ export function TaskDetailPanel({
                 }}
                 onBlur={(e) => {
                   if (!canEditWorkspace) return;
-                  if (backendMode === 'uniffi') {
+                  if (backendMode === 'bridge') {
                     fetch(`${bridgeUrl}/api/tasks/${editingTask.id}`, {
                       method: 'PATCH',
                       headers: { 'Content-Type': 'application/json' },
@@ -371,7 +371,7 @@ export function TaskDetailPanel({
                           : t
                       )
                     );
-                    if (backendMode === 'uniffi') {
+                    if (backendMode === 'bridge') {
                       fetch(`${bridgeUrl}/api/tasks/${editingTask.id}`, {
                         method: 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
@@ -414,7 +414,7 @@ export function TaskDetailPanel({
                     setTasks((prev) =>
                       prev.map((t) => (t.id === editingTask.id ? { ...t, priority: prio } : t))
                     );
-                    if (backendMode === 'uniffi') {
+                    if (backendMode === 'bridge') {
                       fetch(`${bridgeUrl}/api/tasks/${editingTask.id}`, {
                         method: 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
@@ -452,7 +452,7 @@ export function TaskDetailPanel({
                         t.id === editingTask.id ? { ...t, status: st, isCompleted: isDone } : t
                       )
                     );
-                    if (backendMode === 'uniffi') {
+                    if (backendMode === 'bridge') {
                       fetch(`${bridgeUrl}/api/tasks/${editingTask.id}`, {
                         method: 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
