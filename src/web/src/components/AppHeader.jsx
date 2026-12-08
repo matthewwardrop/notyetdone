@@ -9,6 +9,7 @@ import {
   UserIcon,
   UsersIcon,
   ShieldIcon,
+  PlusIcon,
 } from '../icons';
 
 export function AppHeader({
@@ -153,10 +154,10 @@ export function AppHeader({
                 width: 7,
                 height: 7,
                 borderRadius: '50%',
-                background: backendMode === 'uniffi' ? '#10b981' : '#60a5fa',
+                background: backendMode === 'bridge' ? '#10b981' : '#60a5fa',
               }}
             />
-            {backendMode === 'uniffi' ? 'UniFFI Bridge' : 'Server API'}
+            {backendMode === 'bridge' ? 'REST Bridge' : 'Server API'}
             {syncWatermark !== null && (
               <span style={{ opacity: 0.85, fontSize: 10 }}>#{syncWatermark}</span>
             )}
