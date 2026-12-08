@@ -361,6 +361,7 @@ pub fn translate_todoist_filter(query: &str) -> String {
     let mut out = String::with_capacity(len + 16);
     let mut i = 0;
     let mut after_colon = false;
+    let mut stripped_term = false;
 
     let is_word_char = |b: u8| -> bool {
         b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
@@ -635,6 +636,45 @@ pub fn translate_todoist_filter(query: &str) -> String {
                     continue;
                 }
             }
+            if let Some(end) = match_ci_phrase(i, "workspace") {
+                let mut k = end;
+                while k < len && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < len && bytes[k] == b':' {
+                    i = k + 1;
+                    while i < len && bytes[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    if i < len && matches!(bytes[i] as char, '"' | '\'' | '`') {
+                        let quote = bytes[i];
+                        i += 1;
+                        while i < len {
+                            let b = bytes[i];
+                            i += 1;
+                            if b == b'\\' && i < len {
+                                i += 1;
+                            } else if b == quote {
+                                break;
+                            }
+                        }
+                    } else {
+                        while i < len {
+                            let c = bytes[i] as char;
+                            if matches!(c, '&' | '|' | ',' | '(' | ')' | '!') {
+                                break;
+                            }
+                            i += 1;
+                        }
+                    }
+                    let trimmed_len = out.trim_end().len();
+                    if out[..trimmed_len].ends_with('!') {
+                        out.truncate(trimmed_len - 1);
+                    }
+                    stripped_term = true;
+                    continue;
+                }
+            }
 
             // Multi-word Todoist keywords
             if let Some(end) = match_ci_phrase(i, "no due date")
@@ -705,6 +745,138 @@ pub fn translate_todoist_filter(query: &str) -> String {
         }
 
         // Advance one UTF-8 character
+        let rest = std::str::from_utf8(&bytes[i..]).unwrap_or("");
+        if let Some(c) = rest.chars().next() {
+            out.push(c);
+            i += c.len_utf8();
+        } else {
+            i += 1;
+        }
+    }
+
+    if stripped_term {
+        cleanup_stripped_filter(&out)
+    } else {
+        out.trim().to_string()
+    }
+}
+
+/// Remove dangling binary operators or empty `()` left behind when stripping Todoist-only terms like `workspace: ...`.
+fn cleanup_stripped_filter(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len);
+    let mut stack: Vec<(usize, bool, Option<char>)> = vec![(0, false, None)];
+    let mut i = 0;
+
+    while i < len {
+        let ch = bytes[i] as char;
+        if ch == '"' || ch == '\'' || ch == '`' {
+            let (_, has_op, pending) = stack.last_mut().unwrap();
+            if *has_op {
+                if let Some(op) = pending.take() {
+                    if !out.ends_with(' ') && !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.push(op);
+                    out.push(' ');
+                }
+            } else {
+                *pending = None;
+            }
+            *has_op = true;
+
+            let quote = ch;
+            out.push(quote);
+            i += 1;
+            while i < len {
+                let c = bytes[i] as char;
+                out.push(c);
+                i += 1;
+                if c == '\\' && i < len {
+                    out.push(bytes[i] as char);
+                    i += 1;
+                } else if c == quote {
+                    break;
+                }
+            }
+            continue;
+        }
+
+        if ch.is_ascii_whitespace() {
+            let (_, has_op, pending) = stack.last().unwrap();
+            if *has_op
+                && pending.is_none()
+                && !out.is_empty()
+                && !out.ends_with(' ')
+                && !out.ends_with('(')
+            {
+                out.push(' ');
+            }
+            i += 1;
+            continue;
+        }
+
+        if ch == '&' || ch == '|' {
+            let (_, has_op, pending) = stack.last_mut().unwrap();
+            if *has_op {
+                *pending = Some(ch);
+            }
+            i += 1;
+            continue;
+        }
+
+        if ch == '(' {
+            let (_, has_op, pending) = stack.last_mut().unwrap();
+            if *has_op {
+                if let Some(op) = pending.take() {
+                    if !out.ends_with(' ') && !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.push(op);
+                    out.push(' ');
+                }
+            } else {
+                *pending = None;
+            }
+            let start_idx = out.len();
+            out.push('(');
+            stack.push((start_idx, false, None));
+            i += 1;
+            continue;
+        }
+
+        if ch == ')' {
+            if stack.len() > 1 {
+                let (start_idx, has_op, _) = stack.pop().unwrap();
+                if !has_op {
+                    out.truncate(start_idx);
+                } else {
+                    while out.ends_with(' ') {
+                        out.pop();
+                    }
+                    out.push(')');
+                    stack.last_mut().unwrap().1 = true;
+                }
+            }
+            i += 1;
+            continue;
+        }
+
+        let (_, has_op, pending) = stack.last_mut().unwrap();
+        if *has_op {
+            if let Some(op) = pending.take() {
+                if !out.ends_with(' ') && !out.is_empty() {
+                    out.push(' ');
+                }
+                out.push(op);
+                out.push(' ');
+            }
+        } else {
+            *pending = None;
+        }
+        *has_op = true;
+
         let rest = std::str::from_utf8(&bytes[i..]).unwrap_or("");
         if let Some(c) = rest.chars().next() {
             out.push(c);
@@ -1274,6 +1446,12 @@ mod tests {
             ("##Engineering & @urgent", "@@Engineering & #urgent"),
             ("7 days & no labels", "(due: today | (due after: today & due before: +7 days)) & !label"),
             ("assigned to: alice & due on: tomorrow", "assignee: alice & due: tomorrow"),
+            (
+                "(no date | deadline after: +8 days | (recurring & !due: today & !due before: today)) & !subtask & !/Someday & workspace: My Projects & !(@started | @blocked)",
+                "(!due | deadline after: +8 days | (recurring & !due: today & !due before: today)) & !parent & !/Someday & !(#started | #blocked)",
+            ),
+            ("workspace: My Projects & today", "due: today"),
+            ("today & !workspace: Team", "due: today"),
         ];
 
         for (input, expected) in cases {
