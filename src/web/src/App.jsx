@@ -12,7 +12,6 @@ import {
   WarningIcon,
   DeadlineIcon,
   GripIcon,
-  MoreHorizontalIcon,
   getProjectColor,
   getDateUrgencyColor,
   getDateUrgencyTooltip,
@@ -3774,12 +3773,6 @@ export function App() {
           setDragOverTarget(null);
         }}
       >
-        {canEditWorkspace && (
-          <div className="task-grip" title="Drag to reorder task or drag onto a project">
-            <GripIcon size={14} />
-          </div>
-        )}
-
         <div
           className="task-checkbox-container"
           style={!canEditWorkspace ? { cursor: 'default' } : undefined}
@@ -3902,24 +3895,6 @@ export function App() {
               );
             })}
           </div>
-        </div>
-
-        <div className="task-actions">
-          <button
-            className="task-action-btn"
-            title="More actions"
-            onClick={(e) => {
-              e.stopPropagation();
-              const rect = e.currentTarget.getBoundingClientRect();
-              setContextMenu({
-                task,
-                x: rect.left - 200,
-                y: rect.bottom + 4,
-              });
-            }}
-          >
-            <MoreHorizontalIcon size={16} />
-          </button>
         </div>
       </div>
     );
