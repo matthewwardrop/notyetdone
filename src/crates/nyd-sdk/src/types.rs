@@ -4,7 +4,7 @@ use std::collections::HashMap;
 pub struct ImportMappingEntry {
     pub entity_type: String,
     pub external_id: String,
-    pub taskdb_id: String,
+    pub nyd_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record)]

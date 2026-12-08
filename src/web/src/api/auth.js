@@ -1,7 +1,7 @@
 import { parseJsonResponse } from './client.js';
 
-export function attachMethods(TaskDbApiClient) {
-  Object.assign(TaskDbApiClient.prototype, {
+export function attachMethods(NydApiClient) {
+  Object.assign(NydApiClient.prototype, {
   async getMe() {
     const res = await fetch(`${this.baseUrl}/v1/me`, {
       method: 'GET',

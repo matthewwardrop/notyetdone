@@ -1,5 +1,5 @@
 /**
- * Fractional indexing utility compatible with taskdb_core::fractional_index.
+ * Fractional indexing utility compatible with nyd_core::fractional_index.
  * Generates lexicographically ordered keys using the base-62 alphabet.
  */
 

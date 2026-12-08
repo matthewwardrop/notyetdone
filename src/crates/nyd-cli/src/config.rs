@@ -64,7 +64,6 @@ impl CliConfig {
     pub fn resolve_server_url(&self, flag: Option<&str>) -> Option<String> {
         flag.map(|s| s.to_string())
             .or_else(|| std::env::var("NYD_SERVER_URL").ok())
-            .or_else(|| std::env::var("TASKDB_SERVER_URL").ok())
             .or_else(|| self.server_url.clone())
             .map(|s| Self::normalize_server_url(&s))
     }
@@ -72,14 +71,12 @@ impl CliConfig {
     pub fn resolve_token(&self, flag: Option<&str>) -> Option<String> {
         flag.map(|s| s.to_string())
             .or_else(|| std::env::var("NYD_TOKEN").ok())
-            .or_else(|| std::env::var("TASKDB_TOKEN").ok())
             .or_else(|| self.token.clone())
     }
 
     pub fn resolve_workspace_id(&self, flag: Option<&str>) -> String {
         flag.map(|s| s.to_string())
             .or_else(|| std::env::var("NYD_WORKSPACE_ID").ok())
-            .or_else(|| std::env::var("TASKDB_WORKSPACE").ok())
             .or_else(|| self.workspace_id.clone())
             .unwrap_or_else(|| "00000000-0000-0000-0000-000000000001".to_string())
     }

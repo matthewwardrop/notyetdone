@@ -1,16 +1,16 @@
-# TaskDB Python Example (`uniffi`)
+# NotYetDone Python Example (`uniffi`)
 
-This directory contains the UniFFI-generated Python bindings (`taskdb_sdk.py` + `libtaskdb_sdk.so`), an example multi-instance synchronization client (`client.py`), and a local HTTP bridge (`bridge.py`) for the web UI.
+This directory contains the UniFFI-generated Python bindings (`nyd_sdk.py` + `libnyd_sdk.so`), an example multi-instance synchronization client (`client.py`), and a local HTTP bridge (`bridge.py`) for the web UI.
 
 ## Regenerating the UniFFI Bindings
 
 ```bash
 cargo build -p nyd-sdk --release
 cargo run -p nyd-sdk --bin uniffi-bindgen -- generate \
-    --library target/release/libtaskdb_sdk.so \
+    --library target/release/libnyd_sdk.so \
     --language python \
     --out-dir examples/python/
-cp target/release/libtaskdb_sdk.so examples/python/libtaskdb_sdk.so
+cp target/release/libnyd_sdk.so examples/python/libnyd_sdk.so
 ```
 
 ## Running Two Separate Instances Interactively
@@ -30,8 +30,8 @@ python3 examples/python/client.py
 ```
 Inside the REPL:
 ```text
-taskdb[client-instance-1]> add "Replace plumbing" -d "Replace the bathroom plumbing." -p 2
-taskdb[client-instance-1*1]> sync
+nyd[client-instance-1]> add "Replace plumbing" -d "Replace the bathroom plumbing." -p 2
+nyd[client-instance-1*1]> sync
 ```
 
 ### Terminal 2 (Instance #2)
@@ -41,9 +41,9 @@ python3 examples/python/client.py
 ```
 Inside the REPL:
 ```text
-taskdb[client-instance-2]> sync
-taskdb[client-instance-2]> edit 1 -d "Replace the bathroom plumbing before December." -s InProgress
-taskdb[client-instance-2*1]> sync
+nyd[client-instance-2]> sync
+nyd[client-instance-2]> edit 1 -d "Replace the bathroom plumbing before December." -s InProgress
+nyd[client-instance-2*1]> sync
 ```
 
 Now run `sync` in Terminal 1 to receive the merged Automerge CRDT state.

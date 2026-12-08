@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import './App.css';
-import { TaskDbApiClient } from './api';
+import { NydApiClient } from './api';
 
 import { fractionalIndexBetween } from './fractional';
 import {
@@ -82,22 +82,22 @@ export { IsoDateInput, isMobileViewport };
 export function App() {
   // Connection / backend mode: 'server' (direct GraphQL/REST) vs 'uniffi' (local python bridge)
   const [backendMode, setBackendMode] = useState(
-    localStorage.getItem('taskdb_mode') || 'server'
+    localStorage.getItem('nyd_mode') || 'server'
   );
   const [serverUrl, setServerUrl] = useState(
-    localStorage.getItem('taskdb_server') || ''
+    localStorage.getItem('nyd_server') || ''
   );
   const [bridgeUrl, setBridgeUrl] = useState(
-    localStorage.getItem('taskdb_bridge') || 'http://127.0.0.1:5174'
+    localStorage.getItem('nyd_bridge') || 'http://127.0.0.1:5174'
   );
   const [workspaceId, setWorkspaceId] = useState(
-    localStorage.getItem('taskdb_ws') || ''
+    localStorage.getItem('nyd_ws') || ''
   );
   const [userId, setUserId] = useState(
-    localStorage.getItem('taskdb_user') || ''
+    localStorage.getItem('nyd_user') || ''
   );
   const [apiToken, setApiToken] = useState(
-    localStorage.getItem('taskdb_token') || ''
+    localStorage.getItem('nyd_token') || ''
   );
 
   // Current user & authentication state
@@ -241,38 +241,38 @@ export function App() {
   });
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.__taskdb_deferred_prompt) {
-      setInstallPrompt(window.__taskdb_deferred_prompt);
+    if (typeof window !== 'undefined' && window.__nyd_deferred_prompt) {
+      setInstallPrompt(window.__nyd_deferred_prompt);
     }
 
     const handleBeforeInstallPrompt = (e) => {
       e.preventDefault();
       if (typeof window !== 'undefined') {
-        window.__taskdb_deferred_prompt = e;
+        window.__nyd_deferred_prompt = e;
       }
       setInstallPrompt(e);
     };
 
     const handleInstallReady = () => {
-      if (typeof window !== 'undefined' && window.__taskdb_deferred_prompt) {
-        setInstallPrompt(window.__taskdb_deferred_prompt);
+      if (typeof window !== 'undefined' && window.__nyd_deferred_prompt) {
+        setInstallPrompt(window.__nyd_deferred_prompt);
       }
     };
 
     const handleAppInstalled = () => {
       setInstallPrompt(null);
       if (typeof window !== 'undefined') {
-        window.__taskdb_deferred_prompt = null;
+        window.__nyd_deferred_prompt = null;
       }
       setIsStandalone(true);
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('taskdb-install-ready', handleInstallReady);
+    window.addEventListener('nyd-install-ready', handleInstallReady);
     window.addEventListener('appinstalled', handleAppInstalled);
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('taskdb-install-ready', handleInstallReady);
+      window.removeEventListener('nyd-install-ready', handleInstallReady);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
   }, []);
@@ -280,7 +280,7 @@ export function App() {
   const handleInstallClick = async () => {
     const promptEvent =
       installPrompt ||
-      (typeof window !== 'undefined' ? window.__taskdb_deferred_prompt : null);
+      (typeof window !== 'undefined' ? window.__nyd_deferred_prompt : null);
     if (!promptEvent) {
       alert(
         'To install NotYetDone in Brave:\n\n' +
@@ -294,7 +294,7 @@ export function App() {
     if (choice?.outcome === 'accepted') {
       setInstallPrompt(null);
       if (typeof window !== 'undefined') {
-        window.__taskdb_deferred_prompt = null;
+        window.__nyd_deferred_prompt = null;
       }
     }
   };
@@ -511,28 +511,28 @@ export function App() {
 
   // Sorting and Grouping state
   const [groupBy, setGroupBy] = useState(
-    () => localStorage.getItem('taskdb_group_by') || 'none'
+    () => localStorage.getItem('nyd_group_by') || 'none'
   );
   const [sortBy, setSortBy] = useState(
-    () => localStorage.getItem('taskdb_sort_by') || 'default'
+    () => localStorage.getItem('nyd_sort_by') || 'default'
   );
   const [sortDirection, setSortDirection] = useState(
-    () => localStorage.getItem('taskdb_sort_dir') || 'asc'
+    () => localStorage.getItem('nyd_sort_dir') || 'asc'
   );
   const [showCompletedTasks, setShowCompletedTasks] = useState(
-    () => localStorage.getItem('taskdb_show_completed') === 'true'
+    () => localStorage.getItem('nyd_show_completed') === 'true'
   );
   const toggleShowCompletedTasks = () => {
     setShowCompletedTasks((prev) => {
       const next = !prev;
-      localStorage.setItem('taskdb_show_completed', String(next));
+      localStorage.setItem('nyd_show_completed', String(next));
       return next;
     });
   };
   const [isViewMenuOpen, setIsViewMenuOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem('taskdb_collapsed_groups') || '{}');
+      return JSON.parse(localStorage.getItem('nyd_collapsed_groups') || '{}');
     } catch {
       return {};
     }
@@ -583,7 +583,7 @@ export function App() {
   };
   const [collapsedProjects, setCollapsedProjects] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem('taskdb_collapsed_projects') || '{}');
+      return JSON.parse(localStorage.getItem('nyd_collapsed_projects') || '{}');
     } catch {
       return {};
     }
@@ -756,7 +756,7 @@ export function App() {
     if (e) e.stopPropagation();
     setCollapsedProjects((prev) => {
       const updated = { ...prev, [projectId]: !prev[projectId] };
-      localStorage.setItem('taskdb_collapsed_projects', JSON.stringify(updated));
+      localStorage.setItem('nyd_collapsed_projects', JSON.stringify(updated));
       return updated;
     });
   };
@@ -889,23 +889,23 @@ export function App() {
 
   const updateGroupBy = (val) => {
     setGroupBy(val);
-    localStorage.setItem('taskdb_group_by', val);
+    localStorage.setItem('nyd_group_by', val);
   };
 
   const updateSortBy = (val) => {
     setSortBy(val);
-    localStorage.setItem('taskdb_sort_by', val);
+    localStorage.setItem('nyd_sort_by', val);
   };
 
   const toggleSortDirection = (val) => {
     setSortDirection(val);
-    localStorage.setItem('taskdb_sort_dir', val);
+    localStorage.setItem('nyd_sort_dir', val);
   };
 
   const toggleGroupCollapse = (groupKey) => {
     setCollapsedGroups((prev) => {
       const updated = { ...prev, [groupKey]: !prev[groupKey] };
-      localStorage.setItem('taskdb_collapsed_groups', JSON.stringify(updated));
+      localStorage.setItem('nyd_collapsed_groups', JSON.stringify(updated));
       return updated;
     });
   };
@@ -945,9 +945,9 @@ export function App() {
   // Custom Project Colors
   const [projectColors, setProjectColors] = useState(() => {
     try {
-      const parsed = JSON.parse(localStorage.getItem('taskdb_project_colors') || '{}');
+      const parsed = JSON.parse(localStorage.getItem('nyd_project_colors') || '{}');
       if (typeof window !== 'undefined') {
-        window.__taskdb_project_colors = parsed;
+        window.__nyd_project_colors = parsed;
       }
       return parsed;
     } catch {
@@ -959,10 +959,10 @@ export function App() {
     setProjectColors((prev) => {
       const next = { ...prev, [projectId]: color };
       try {
-        localStorage.setItem('taskdb_project_colors', JSON.stringify(next));
+        localStorage.setItem('nyd_project_colors', JSON.stringify(next));
       } catch {}
       if (typeof window !== 'undefined') {
-        window.__taskdb_project_colors = next;
+        window.__nyd_project_colors = next;
       }
       return next;
     });
@@ -973,7 +973,7 @@ export function App() {
 
   // API Client instance
   const client = useMemo(() => {
-    return new TaskDbApiClient({
+    return new NydApiClient({
       baseUrl: serverUrl,
       apiToken,
       userId,
@@ -986,7 +986,7 @@ export function App() {
     const loadId = ++latestLoadIdRef.current;
     try {
       if (backendMode === 'uniffi') {
-        // Query local python bridge running TaskDbClient uniffi bindings
+        // Query local python bridge running NydClient uniffi bindings
         const res = await fetch(`${bridgeUrl}/api/snapshot`);
         if (!res.ok) throw new Error(`Bridge HTTP ${res.status}`);
         const data = await res.json();
@@ -1011,7 +1011,7 @@ export function App() {
         }
       } else {
         if (!workspaceId) return;
-        // Direct taskdb-server API (GraphQL snapshot)
+        // Direct nyd-server API (GraphQL snapshot)
         const viewEntries = Object.entries(BUILT_IN_VIEW_FILTERS);
         const viewQueries = viewEntries.map(([, q]) => q);
         const data = await client.fetchWorkspaceSnapshot(workspaceId, effectiveTzOffset, viewQueries);
@@ -1073,9 +1073,9 @@ export function App() {
             setUserId('');
             setWorkspaceId('');
             setCurrentUser(null);
-            localStorage.removeItem('taskdb_token');
-            localStorage.removeItem('taskdb_user');
-            localStorage.removeItem('taskdb_ws');
+            localStorage.removeItem('nyd_token');
+            localStorage.removeItem('nyd_user');
+            localStorage.removeItem('nyd_ws');
             checkAuthInitial();
           }
         }
@@ -1111,11 +1111,11 @@ export function App() {
 
       const effectiveToken = explicitToken !== undefined
         ? explicitToken
-        : (localStorage.getItem('taskdb_token') || apiToken || '');
+        : (localStorage.getItem('nyd_token') || apiToken || '');
 
       if (effectiveToken) {
         try {
-          const authClient = new TaskDbApiClient({ baseUrl: serverUrl, apiToken: effectiveToken });
+          const authClient = new NydApiClient({ baseUrl: serverUrl, apiToken: effectiveToken });
           const meData = await authClient.getMe();
           if (meData?.user) {
             const norm = normalizeUser(meData.user);
@@ -1125,7 +1125,7 @@ export function App() {
             const ws = norm.default_workspace_id || (meData.workspaces && meData.workspaces[0]?.id) || '';
             if (ws) {
               setWorkspaceId(ws);
-              localStorage.setItem('taskdb_ws', ws);
+              localStorage.setItem('nyd_ws', ws);
             }
             setAuthStatus({
               loading: false,
@@ -1151,9 +1151,9 @@ export function App() {
             setUserId('');
             setWorkspaceId('');
             setCurrentUser(null);
-            localStorage.removeItem('taskdb_token');
-            localStorage.removeItem('taskdb_user');
-            localStorage.removeItem('taskdb_ws');
+            localStorage.removeItem('nyd_token');
+            localStorage.removeItem('nyd_user');
+            localStorage.removeItem('nyd_ws');
           }
         }
       }
@@ -1274,9 +1274,9 @@ export function App() {
       setWorkspaceId(newWsId);
       setCurrentUser(normalizeUser(res.user));
 
-      localStorage.setItem('taskdb_token', newToken);
-      localStorage.setItem('taskdb_user', newUserId);
-      localStorage.setItem('taskdb_ws', newWsId);
+      localStorage.setItem('nyd_token', newToken);
+      localStorage.setItem('nyd_user', newUserId);
+      localStorage.setItem('nyd_ws', newWsId);
 
       setShowAuthModal(false);
       setAuthForm({ username: '', displayName: '', email: '', token: '' });
@@ -1303,7 +1303,7 @@ export function App() {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      const tempClient = new TaskDbApiClient({ baseUrl: serverUrl, apiToken: token });
+      const tempClient = new NydApiClient({ baseUrl: serverUrl, apiToken: token });
       const meData = await tempClient.getMe();
       const meUser = meData.user;
       const wsId = meUser.default_workspace_id || (meData.workspaces?.[0]?.id) || workspaceId;
@@ -1313,9 +1313,9 @@ export function App() {
       setWorkspaceId(wsId);
       setCurrentUser(normalizeUser(meUser));
 
-      localStorage.setItem('taskdb_token', token);
-      localStorage.setItem('taskdb_user', meUser.id);
-      localStorage.setItem('taskdb_ws', wsId);
+      localStorage.setItem('nyd_token', token);
+      localStorage.setItem('nyd_user', meUser.id);
+      localStorage.setItem('nyd_ws', wsId);
 
       setShowAuthModal(false);
       setAuthForm({ username: '', displayName: '', email: '', token: '' });
@@ -1346,9 +1346,9 @@ export function App() {
       setWorkspaceId(wsId);
       setCurrentUser(normalizeUser(user));
 
-      localStorage.setItem('taskdb_token', token);
-      localStorage.setItem('taskdb_user', user.id);
-      localStorage.setItem('taskdb_ws', wsId);
+      localStorage.setItem('nyd_token', token);
+      localStorage.setItem('nyd_user', user.id);
+      localStorage.setItem('nyd_ws', wsId);
 
       setAuthScreenForm({ username: '', password: '', displayName: '', email: '', token: '' });
       loadData();
@@ -1388,9 +1388,9 @@ export function App() {
       setWorkspaceId(wsId);
       setCurrentUser(normalizeUser(user));
 
-      localStorage.setItem('taskdb_token', token);
-      localStorage.setItem('taskdb_user', user.id);
-      localStorage.setItem('taskdb_ws', wsId);
+      localStorage.setItem('nyd_token', token);
+      localStorage.setItem('nyd_user', user.id);
+      localStorage.setItem('nyd_ws', wsId);
 
       setAuthScreenForm({ username: '', password: '', displayName: '', email: '', token: '' });
       setTokenRevealModal({
@@ -1425,9 +1425,9 @@ export function App() {
       setWorkspaceId(wsId);
       setCurrentUser(normalizeUser(user));
 
-      localStorage.setItem('taskdb_token', tok);
-      localStorage.setItem('taskdb_user', user.id);
-      localStorage.setItem('taskdb_ws', wsId);
+      localStorage.setItem('nyd_token', tok);
+      localStorage.setItem('nyd_user', user.id);
+      localStorage.setItem('nyd_ws', wsId);
 
       setAuthScreenForm({ username: '', password: '', displayName: '', email: '', token: '' });
       loadData();
@@ -1439,9 +1439,9 @@ export function App() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('taskdb_token');
-    localStorage.removeItem('taskdb_user');
-    localStorage.removeItem('taskdb_ws');
+    localStorage.removeItem('nyd_token');
+    localStorage.removeItem('nyd_user');
+    localStorage.removeItem('nyd_ws');
     setApiToken('');
     setUserId('');
     setWorkspaceId('');
@@ -3129,7 +3129,7 @@ export function App() {
       return;
     }
     setWorkspaceId(newWsId);
-    localStorage.setItem('taskdb_ws', newWsId);
+    localStorage.setItem('nyd_ws', newWsId);
     handleNavigate('inbox');
   };
 
@@ -3141,7 +3141,7 @@ export function App() {
       if (created && created.id) {
         setWorkspacesList((prev) => [...prev, created]);
         setWorkspaceId(created.id);
-        localStorage.setItem('taskdb_ws', created.id);
+        localStorage.setItem('nyd_ws', created.id);
         handleNavigate('inbox');
       }
       setNewWorkspaceName('');

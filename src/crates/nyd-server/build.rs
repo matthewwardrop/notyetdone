@@ -2,7 +2,7 @@ use std::path::Path;
 use std::process::Command;
 
 fn main() {
-    println!("cargo:rerun-if-env-changed=TASKDB_BUILD_WEB");
+    println!("cargo:rerun-if-env-changed=NYD_BUILD_WEB");
 
     let bundle_ui = std::env::var("CARGO_FEATURE_BUNDLE_UI").is_ok();
     if !bundle_ui {
@@ -13,7 +13,7 @@ fn main() {
     let web_dir = Path::new(&manifest_dir).join("../../web");
     let dist_index = web_dir.join("dist").join("index.html");
 
-    let force_build = std::env::var("TASKDB_BUILD_WEB")
+    let force_build = std::env::var("NYD_BUILD_WEB")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 

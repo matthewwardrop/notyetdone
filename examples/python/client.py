@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-TaskDB Python Example Client (powered by Mozilla UniFFI bindings for `taskdb-sdk`).
+NotYetDone Python Example Client (powered by Mozilla UniFFI bindings for `nyd-sdk`).
 
 Supports running multiple separate instances (each backed by its own local SQLite +
-Automerge CRDT database) and synchronizing them via `taskdb-server` over the
+Automerge CRDT database) and synchronizing them via `nyd-server` over the
 Two-Tier Multiplexed WebSocket Sync Protocol (`/v1/ws/sync`).
 
 Usage examples:
@@ -67,16 +67,14 @@ from nyd_sdk import (  # noqa: E402
     UpdateTaskInput,
 )
 
-TaskDbClient = NydClient
-
-DEFAULT_SERVER_URL = os.environ.get("NYD_SERVER_URL") or os.environ.get("TASKDB_SERVER_URL", "http://127.0.0.1:4000")
-DEFAULT_WORKSPACE_ID = os.environ.get("NYD_WORKSPACE_ID") or os.environ.get(
-    "TASKDB_WORKSPACE_ID", "00000000-0000-0000-0000-000000000001"
+DEFAULT_SERVER_URL = os.environ.get("NYD_SERVER_URL", "http://127.0.0.1:4000")
+DEFAULT_WORKSPACE_ID = os.environ.get(
+    "NYD_WORKSPACE_ID", "00000000-0000-0000-0000-000000000001"
 )
-DEFAULT_USER_ID = os.environ.get("NYD_USER_ID") or os.environ.get(
-    "TASKDB_USER_ID", "00000000-0000-0000-0000-000000000001"
+DEFAULT_USER_ID = os.environ.get(
+    "NYD_USER_ID", "00000000-0000-0000-0000-000000000001"
 )
-DEFAULT_TOKEN = os.environ.get("TASKDB_TOKEN", None)
+DEFAULT_TOKEN = os.environ.get("NYD_TOKEN", None)
 
 SUBCOMMANDS = {
     "sync",
@@ -274,13 +272,13 @@ def build_ws_sync_url(
 
 
 def sync_sdk_client_over_ws(
-    sdk: TaskDbClient,
+    sdk: NydClient,
     server_url: str,
     workspace_id: str,
     auth_token: Optional[str] = None,
 ) -> SyncResult:
     """Executes the Two-Tier Multiplexed Automerge Sync Protocol over `/v1/ws/sync`
-    using UniFFI `TaskDbClient` sync methods."""
+    using UniFFI `NydClient` sync methods."""
     actor_id = sdk.actor_user_id()
     primary_url = build_ws_sync_url(server_url, actor_id, auth_token)
     try:
@@ -293,7 +291,7 @@ def sync_sdk_client_over_ws(
 
 
 def _run_ws_sync_session(
-    sdk: TaskDbClient,
+    sdk: NydClient,
     ws_url: str,
     workspace_id: str,
     auth_token: Optional[str],
@@ -448,8 +446,8 @@ def acquire_auto_instance_db(base_dir: Path) -> InstanceLock:
     return InstanceLock(os.getpid(), fallback, None)
 
 
-class TaskDbPythonClient:
-    """High-level wrapper around UniFFI `TaskDbClient` with sync and CLI helpers."""
+class NydPythonClient:
+    """High-level wrapper around UniFFI `NydClient` with sync and CLI helpers."""
 
     def __init__(
         self,
@@ -466,7 +464,7 @@ class TaskDbPythonClient:
         self.user_id = user_id
         self.token = token
         self.auto_sync = auto_sync
-        self.sdk = TaskDbClient.open(db_path, user_id)
+        self.sdk = NydClient.open(db_path, user_id)
 
     def sync(self) -> SyncResult:
         return sync_sdk_client_over_ws(
@@ -798,7 +796,7 @@ def format_task_row(index: int, t: TaskView) -> str:
     )
 
 
-def print_tasks(client: TaskDbPythonClient, include_deleted: bool = False) -> None:
+def print_tasks(client: NydPythonClient, include_deleted: bool = False) -> None:
     tasks = client.list_tasks(include_deleted=include_deleted)
     dirty = client.dirty_count()
     seq = client.last_seen_seq()
@@ -812,7 +810,7 @@ def print_tasks(client: TaskDbPythonClient, include_deleted: bool = False) -> No
         print(format_task_row(i, t))
 
 
-def print_projects(client: TaskDbPythonClient, include_deleted: bool = False) -> None:
+def print_projects(client: NydPythonClient, include_deleted: bool = False) -> None:
     projects = client.list_projects(include_deleted=include_deleted)
     print(f"Projects ({len(projects)}):")
     if not projects:
@@ -828,7 +826,7 @@ def print_projects(client: TaskDbPythonClient, include_deleted: bool = False) ->
 def print_repl_help() -> None:
     print(
         """Available commands:
-  sync                                      Sync with taskdb-server over WebSocket (/v1/ws/sync)
+  sync                                      Sync with nyd-server over WebSocket (/v1/ws/sync)
   list | ls | tasks                         List local tasks
   add <title> [-d <desc>] [-p <1-4>]        Create a new task locally
   edit <id|#n> [-t <title>] [-d <desc>]     Update a task's title/description (CRDT diff-to-splice)
@@ -878,12 +876,12 @@ def parse_kv_flags(tokens: List[str]) -> Tuple[List[str], dict]:
 
 
 def run_interactive_shell(
-    client: TaskDbPythonClient, instance_label: str = ""
+    client: NydPythonClient, instance_label: str = ""
 ) -> int:
     banner_title = (
-        f"TaskDB Python Client (UniFFI) - {instance_label}"
+        f"NotYetDone Python Client (UniFFI) - {instance_label}"
         if instance_label
-        else "TaskDB Python Client (UniFFI)"
+        else "NotYetDone Python Client (UniFFI)"
     )
     print("=" * 72)
     print(f"  {banner_title}")
@@ -910,7 +908,7 @@ def run_interactive_shell(
     while True:
         try:
             dirty_marker = f"*{client.dirty_count()}" if client.dirty_count() > 0 else ""
-            line = input(f"taskdb[{prompt_prefix}{dirty_marker}]> ").strip()
+            line = input(f"nyd[{prompt_prefix}{dirty_marker}]> ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
             break
@@ -1091,7 +1089,7 @@ def run_interactive_shell(
     return 0
 
 
-def watch_loop(client: TaskDbPythonClient, interval: float = 2.0) -> None:
+def watch_loop(client: NydPythonClient, interval: float = 2.0) -> None:
     print(f"Watching and syncing with {client.server_url} every {interval:.1f}s (Ctrl+C to stop)...")
     last_snapshot: Optional[str] = None
     try:
@@ -1121,21 +1119,21 @@ def run_two_instance_verification(
     user_id: str,
     token: Optional[str],
 ) -> int:
-    """Runs an end-to-end verification of two separate TaskDbClient instances syncing via taskdb-server."""
-    with tempfile.TemporaryDirectory(prefix="taskdb_py_test_") as tmpdir:
+    """Runs an end-to-end verification of two separate NydClient instances syncing via nyd-server."""
+    with tempfile.TemporaryDirectory(prefix="nyd_py_test_") as tmpdir:
         db_a = os.path.join(tmpdir, "instance_a.db")
         db_b = os.path.join(tmpdir, "instance_b.db")
 
         print(f"Opening Instance A ({db_a})")
         print(f"Opening Instance B ({db_b})")
-        client_a = TaskDbPythonClient(
+        client_a = NydPythonClient(
             db_path=db_a,
             server_url=server_url,
             workspace_id=workspace_id,
             user_id=user_id,
             token=token,
         )
-        client_b = TaskDbPythonClient(
+        client_b = NydPythonClient(
             db_path=db_b,
             server_url=server_url,
             workspace_id=workspace_id,
@@ -1203,7 +1201,7 @@ def run_two_instance_verification(
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="TaskDB Python Client (UniFFI + Two-Tier Automerge WebSocket Sync)"
+        description="NotYetDone Python Client (UniFFI + Two-Tier Automerge WebSocket Sync)"
     )
     parser.add_argument(
         "--db",
@@ -1220,7 +1218,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--server",
         "-s",
         default=DEFAULT_SERVER_URL,
-        help=f"taskdb-server URL (default: {DEFAULT_SERVER_URL})",
+        help=f"nyd-server URL (default: {DEFAULT_SERVER_URL})",
     )
     parser.add_argument(
         "--workspace",
@@ -1299,7 +1297,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         instance_label = "Instance #1"
 
     try:
-        client = TaskDbPythonClient(
+        client = NydPythonClient(
             db_path=db_path,
             server_url=ns.server,
             workspace_id=ns.workspace,

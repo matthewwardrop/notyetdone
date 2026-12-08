@@ -12,7 +12,7 @@
                         UniFFI / Native API
                                   v
 +-------------------------------------------------------------------+
-|                     NydClient (TaskDbClient)                      |
+|                     NydClient                                      |
 |  - create_project / update_project / move_project / delete_project|
 |  - create_task / update_task / splice_task_description / move_task|
 |  - list_projects / list_tasks / search_tasks / project_tree       |
@@ -41,7 +41,7 @@ Every local mutation method on `NydClient`:
 
 Using `#[derive(uniffi::Record, uniffi::Enum, uniffi::Object)]` and `#[uniffi::export]`, `nyd-sdk` exposes FFI-safe types without leaking raw pointers or Automerge internals across language boundaries:
 
-- **`NydClient::open(db_path: String, actor_user_id: String)`** (or `TaskDbClient`)
+- **`NydClient::open(db_path: String, actor_user_id: String)`**
 - **`NydClient::open_in_memory(actor_user_id: String)`**
 - **Project Operations**:
   - `create_project(input: CreateProjectInput) -> Result<ProjectView, SdkError>`

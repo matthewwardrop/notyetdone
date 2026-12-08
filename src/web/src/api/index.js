@@ -1,4 +1,4 @@
-import { DEFAULT_USER_ID, DEFAULT_WORKSPACE_ID, NydApiClient, TaskDbApiClient } from './client.js';
+import { DEFAULT_USER_ID, DEFAULT_WORKSPACE_ID, NydApiClient } from './client.js';
 import { attachMethods as attachAuth } from './auth.js';
 import { attachMethods as attachAdmin } from './admin.js';
 import { attachMethods as attachWorkspaces } from './workspaces.js';
@@ -11,4 +11,4 @@ attachWorkspaces(NydApiClient);
 attachEntities(NydApiClient);
 attachSync(NydApiClient);
 
-export { DEFAULT_USER_ID, DEFAULT_WORKSPACE_ID, NydApiClient, TaskDbApiClient };
+export { DEFAULT_USER_ID, DEFAULT_WORKSPACE_ID, NydApiClient };

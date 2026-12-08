@@ -92,5 +92,3 @@ export class NydApiClient {
     return payload.data;
   }
 }
-
-export const TaskDbApiClient = NydApiClient;

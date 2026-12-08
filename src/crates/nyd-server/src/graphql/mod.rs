@@ -8,7 +8,7 @@ pub use pagination::{
     GqlPageInfo, GqlProjectConnection, GqlProjectEdge, GqlTaskConnection, GqlTaskEdge,
     GqlWorkspaceConnection, GqlWorkspaceEdge,
 };
-pub use schema::{MutationRoot, NydGraphQLSchema, QueryRoot, SubscriptionRoot, TaskDbGraphQLSchema};
+pub use schema::{MutationRoot, NydGraphQLSchema, QueryRoot, SubscriptionRoot};
 pub use types::{
     GqlCreateTaskInput, GqlMeMutation, GqlProject, GqlRegisterUserInput, GqlTask,
     GqlTaskDeadline, GqlTaskDue, GqlTaskDuration, GqlUpdateProjectInput, GqlUpdateTaskInput,

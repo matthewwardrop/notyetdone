@@ -1049,10 +1049,10 @@ impl Importer for TodoistImporter {
 
             let proj_hex = todoist_color_to_hex(proj.color.as_deref());
 
-            if let Some(taskdb_id) = existing_id {
+            if let Some(nyd_id) = existing_id {
                 let update = UpdateProjectInput {
                     workspace_id: ws_id.clone(),
-                    project_id: taskdb_id.clone(),
+                    project_id: nyd_id.clone(),
                     name: Some(proj.name),
                     description: None,
                     parent_project_id: parent_id,
@@ -1069,9 +1069,9 @@ impl Importer for TodoistImporter {
                 if ctx.store.update_project(update).is_ok() {
                     projects_updated += 1;
                     if let Some(hex) = proj_hex {
-                        project_colors.insert(taskdb_id.clone(), hex);
+                        project_colors.insert(nyd_id.clone(), hex);
                     }
-                    project_mapping.insert(proj.id, taskdb_id);
+                    project_mapping.insert(proj.id, nyd_id);
                 }
             } else {
                 let mut foreign_sync_ids = BTreeMap::new();
@@ -1157,10 +1157,10 @@ impl Importer for TodoistImporter {
 
             let existing_id = ctx.store.find_by_foreign_id(&ws_id, "task", "todoist", &task.id)?;
 
-            if let Some(taskdb_id) = existing_id {
+            if let Some(nyd_id) = existing_id {
                 let update = UpdateTaskInput {
                     workspace_id: ws_id.clone(),
-                    task_id: taskdb_id.clone(),
+                    task_id: nyd_id.clone(),
                     title: Some(task.content),
                     description: Some(task.description),
                     project_id: mapped_project,

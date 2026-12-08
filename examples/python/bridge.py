@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Lightweight HTTP Bridge exposing local `taskdb-sdk` Python UniFFI bindings to web clients.
+Lightweight HTTP Bridge exposing local `nyd-sdk` Python UniFFI bindings to web clients.
 Runs on port 5174 (default) so the React web UI can seamlessly switch between:
-1. Direct `taskdb-server` (REST + GraphQL)
-2. Local `taskdb-sdk` (UniFFI local offline SQLite CRDT replica + WebSocket sync)
+1. Direct `nyd-server` (REST + GraphQL)
+2. Local `nyd-sdk` (UniFFI local offline SQLite CRDT replica + WebSocket sync)
 """
 
 from __future__ import annotations
@@ -19,11 +19,11 @@ PYTHON_DIR = Path(__file__).resolve().parent
 if str(PYTHON_DIR) not in sys.path:
     sys.path.insert(0, str(PYTHON_DIR))
 
-from client import TaskDbPythonClient  # noqa: E402
+from client import NydPythonClient  # noqa: E402
 
 
 class BridgeHandler(BaseHTTPRequestHandler):
-    client: TaskDbPythonClient
+    client: NydPythonClient
 
     def _send_cors(self):
         self.send_header('Access-Control-Allow-Origin', '*')
@@ -291,13 +291,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
         }
 
 def run_bridge(db_path: str, port: int = 5174, server_url: str = 'http://127.0.0.1:4000'):
-    client = TaskDbPythonClient(
+    client = NydPythonClient(
         db_path=db_path,
         server_url=server_url,
     )
     BridgeHandler.client = client
     server = HTTPServer(('0.0.0.0', port), BridgeHandler)
-    print(f"TaskDB UniFFI SDK Local Bridge running on http://127.0.0.1:{port}")
+    print(f"NotYetDone UniFFI SDK Local Bridge running on http://127.0.0.1:{port}")
     print(f"Local SQLite DB: {db_path} | Server Sync Target: {server_url}")
     try:
         server.serve_forever()
@@ -305,9 +305,9 @@ def run_bridge(db_path: str, port: int = 5174, server_url: str = 'http://127.0.0
         print("\nStopping bridge server...")
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description="TaskDB UniFFI Python SDK Bridge Server")
+    parser = argparse.ArgumentParser(description="NotYetDone UniFFI Python SDK Bridge Server")
     parser.add_argument('--db', default=str(PYTHON_DIR / 'client-instance-1.db'), help="Path to local SQLite file")
     parser.add_argument('--port', type=int, default=5174, help="Port to listen on (default: 5174)")
-    parser.add_argument('--server', default='http://127.0.0.1:4000', help="taskdb-server URL")
+    parser.add_argument('--server', default='http://127.0.0.1:4000', help="nyd-server URL")
     args = parser.parse_args()
     run_bridge(args.db, args.port, args.server)

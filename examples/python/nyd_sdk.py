@@ -1384,7 +1384,7 @@ class NydClientProtocol(typing.Protocol):
         """
 
         raise NotImplementedError
-    def set_import_mapping(self, workspace_id: "str",entity_type: "str",external_id: "str",taskdb_id: "str"):
+    def set_import_mapping(self, workspace_id: "str",entity_type: "str",external_id: "str",nyd_id: "str"):
         raise NotImplementedError
     def splice_task_description(self, workspace_id: "str",task_id: "str",start_char: "int",delete_chars: "int",insert_text: "str"):
         raise NotImplementedError
@@ -1806,20 +1806,20 @@ class NydClient:
 
 
 
-    def set_import_mapping(self, workspace_id: "str",entity_type: "str",external_id: "str",taskdb_id: "str") -> None:
+    def set_import_mapping(self, workspace_id: "str",entity_type: "str",external_id: "str",nyd_id: "str") -> None:
         _UniffiConverterString.check_lower(workspace_id)
         
         _UniffiConverterString.check_lower(entity_type)
         
         _UniffiConverterString.check_lower(external_id)
         
-        _UniffiConverterString.check_lower(taskdb_id)
+        _UniffiConverterString.check_lower(nyd_id)
         
         _uniffi_rust_call_with_error(_UniffiConverterTypeSdkError,_UniffiLib.uniffi_nyd_sdk_fn_method_nydclient_set_import_mapping,self._uniffi_clone_pointer(),
         _UniffiConverterString.lower(workspace_id),
         _UniffiConverterString.lower(entity_type),
         _UniffiConverterString.lower(external_id),
-        _UniffiConverterString.lower(taskdb_id))
+        _UniffiConverterString.lower(nyd_id))
 
 
 
@@ -2119,21 +2119,21 @@ class _UniffiConverterTypeCreateTaskInput(_UniffiConverterRustBuffer):
 class ImportMappingEntry:
     entity_type: "str"
     external_id: "str"
-    taskdb_id: "str"
-    def __init__(self, *, entity_type: "str", external_id: "str", taskdb_id: "str"):
+    nyd_id: "str"
+    def __init__(self, *, entity_type: "str", external_id: "str", nyd_id: "str"):
         self.entity_type = entity_type
         self.external_id = external_id
-        self.taskdb_id = taskdb_id
+        self.nyd_id = nyd_id
 
     def __str__(self):
-        return "ImportMappingEntry(entity_type={}, external_id={}, taskdb_id={})".format(self.entity_type, self.external_id, self.taskdb_id)
+        return "ImportMappingEntry(entity_type={}, external_id={}, nyd_id={})".format(self.entity_type, self.external_id, self.nyd_id)
 
     def __eq__(self, other):
         if self.entity_type != other.entity_type:
             return False
         if self.external_id != other.external_id:
             return False
-        if self.taskdb_id != other.taskdb_id:
+        if self.nyd_id != other.nyd_id:
             return False
         return True
 
@@ -2143,20 +2143,20 @@ class _UniffiConverterTypeImportMappingEntry(_UniffiConverterRustBuffer):
         return ImportMappingEntry(
             entity_type=_UniffiConverterString.read(buf),
             external_id=_UniffiConverterString.read(buf),
-            taskdb_id=_UniffiConverterString.read(buf),
+            nyd_id=_UniffiConverterString.read(buf),
         )
 
     @staticmethod
     def check_lower(value):
         _UniffiConverterString.check_lower(value.entity_type)
         _UniffiConverterString.check_lower(value.external_id)
-        _UniffiConverterString.check_lower(value.taskdb_id)
+        _UniffiConverterString.check_lower(value.nyd_id)
 
     @staticmethod
     def write(value, buf):
         _UniffiConverterString.write(value.entity_type, buf)
         _UniffiConverterString.write(value.external_id, buf)
-        _UniffiConverterString.write(value.taskdb_id, buf)
+        _UniffiConverterString.write(value.nyd_id, buf)
 
 
 class ProjectView:

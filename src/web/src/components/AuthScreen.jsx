@@ -86,7 +86,7 @@ export function AuthScreen({
                     style={{ fontSize: 10, padding: '2px 8px' }}
                     onClick={() => {
                       setServerUrl('');
-                      localStorage.removeItem('taskdb_server');
+                      localStorage.removeItem('nyd_server');
                       setAuthScreenError(null);
                     }}
                   >

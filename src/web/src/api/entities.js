@@ -1,5 +1,5 @@
-export function attachMethods(TaskDbApiClient) {
-  Object.assign(TaskDbApiClient.prototype, {
+export function attachMethods(NydApiClient) {
+  Object.assign(NydApiClient.prototype, {
   async createTask(workspaceId, { title, description = '', priority = null, projectId = null, parentId = null, assigneeId = null, labels = [], dueDate = null, deadline = null }) {
     const createMutation = `
       mutation CreateTask($wsId: String!, $input: GqlCreateTaskInput!) {

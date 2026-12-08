@@ -30,8 +30,8 @@ export function getProjectColor(id = '', customColors = null) {
   if (typeof window !== 'undefined') {
     try {
       const stored =
-        window.__taskdb_project_colors ||
-        JSON.parse(localStorage.getItem('taskdb_project_colors') || '{}');
+        window.__nyd_project_colors ||
+        JSON.parse(localStorage.getItem('nyd_project_colors') || '{}');
       if (stored[id]) return stored[id];
     } catch {}
   }

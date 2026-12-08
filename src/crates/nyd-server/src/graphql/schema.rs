@@ -309,5 +309,4 @@ impl SubscriptionRoot {
 }
 
 pub type NydGraphQLSchema = Schema<QueryRoot, MutationRoot, SubscriptionRoot>;
-pub type TaskDbGraphQLSchema = NydGraphQLSchema;
 

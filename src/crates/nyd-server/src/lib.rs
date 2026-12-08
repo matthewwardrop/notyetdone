@@ -16,7 +16,7 @@ pub use graphql::{
     GqlProjectEdge, GqlRegisterUserInput, GqlTask, GqlTaskConnection, GqlTaskDeadline, GqlTaskDue,
     GqlTaskDuration, GqlTaskEdge, GqlUpdateProjectInput, GqlUpdateTaskInput, GqlWorkspace,
     GqlWorkspaceConnection, GqlWorkspaceEdge, GqlWorkspaceMember, GqlWorkspaceMutation,
-    GraphQlLoaders, LoaderStats, MutationRoot, NydGraphQLSchema, QueryRoot, SubscriptionRoot, TaskDbGraphQLSchema,
+    GraphQlLoaders, LoaderStats, MutationRoot, NydGraphQLSchema, QueryRoot, SubscriptionRoot,
 };
 pub use nyd_core::{
     extract_primary_foreign_id, fractional_index_between, resolve_project_hierarchy, EntityType,
@@ -69,7 +69,6 @@ pub async fn run_server(args: &[String], db_path: &str) -> Result<(), Box<dyn st
         .iter()
         .any(|a| a == "--disable-registration" || a == "--no-registration")
     {
-        std::env::set_var("TASKDB_ALLOW_REGISTRATION", "false");
         std::env::set_var("NYD_ALLOW_REGISTRATION", "false");
     }
 
@@ -78,7 +77,6 @@ pub async fn run_server(args: &[String], db_path: &str) -> Result<(), Box<dyn st
     #[cfg(feature = "bundle-ui")]
     let serve_ui = !args.iter().any(|a| a == "--no-ui")
         && std::env::var("NYD_SERVE_UI")
-            .or_else(|_| std::env::var("TASKDB_SERVE_UI"))
             .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
             .unwrap_or(true);
 
@@ -90,7 +88,6 @@ pub async fn run_server(args: &[String], db_path: &str) -> Result<(), Box<dyn st
     let router = build_router(app_state);
 
     let mut bind_addr_str = std::env::var("NYD_BIND_ADDR")
-        .or_else(|_| std::env::var("TASKDB_BIND_ADDR"))
         .unwrap_or_else(|_| "0.0.0.0:4000".to_string());
 
     for i in 0..args.len() {

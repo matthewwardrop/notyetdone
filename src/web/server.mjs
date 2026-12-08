@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Zero-dependency static + API proxy server for the built `dist/` bundle.
- * Proxies `/v1/*` and `/health` to `TASKDB_SERVER_URL` (default `http://127.0.0.1:4000`).
+ * Proxies `/v1/*` and `/health` to `NYD_SERVER_URL` (default `http://127.0.0.1:4000`).
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, 'dist');
 const PORT = Number(process.env.PORT || 5173);
-const TARGET = new URL(process.env.TASKDB_SERVER_URL || 'http://127.0.0.1:4000');
+const TARGET = new URL(process.env.NYD_SERVER_URL || 'http://127.0.0.1:4000');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',

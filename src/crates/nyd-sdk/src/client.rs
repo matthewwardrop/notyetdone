@@ -35,8 +35,6 @@ pub struct NydClient {
     inner: Mutex<ClientInner>,
 }
 
-pub type TaskDbClient = NydClient;
-
 #[uniffi::export]
 impl NydClient {
     #[uniffi::constructor]
@@ -1016,7 +1014,7 @@ impl NydClient {
         workspace_id: String,
         entity_type: String,
         external_id: String,
-        taskdb_id: String,
+        nyd_id: String,
     ) -> Result<(), SdkError> {
         let guard = self.inner.lock().unwrap();
         let now = Utc::now().to_rfc3339();
@@ -1028,7 +1026,7 @@ impl NydClient {
                  entity_id = excluded.entity_id,
                  raw_json = excluded.raw_json,
                  updated_at = excluded.updated_at",
-            params![workspace_id, entity_type, external_id, taskdb_id, now],
+            params![workspace_id, entity_type, external_id, nyd_id, now],
         )?;
         Ok(())
     }
@@ -1046,7 +1044,7 @@ impl NydClient {
                 Ok(ImportMappingEntry {
                     entity_type: row.get(0)?,
                     external_id: row.get(1)?,
-                    taskdb_id: row.get(2)?,
+                    nyd_id: row.get(2)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;

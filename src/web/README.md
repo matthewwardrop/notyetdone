@@ -54,7 +54,7 @@ If you want the web app to be backed directly by a local SQLite + Automerge CRDT
    python3 python/bridge.py --port 5174
    ```
 2. In the web app header, click the connection badge (`Server API` / `UniFFI Bridge`) and choose **UniFFI Python Bridge**.
-3. Mutations will now commit to the local SQLite database via `TaskDbClient` and synchronize over WebSocket when you click the sync button or call `/api/sync`.
+3. Mutations will now commit to the local SQLite database via `NydClient` and synchronize over WebSocket when you click the sync button or call `/api/sync`.
 
 ---
 

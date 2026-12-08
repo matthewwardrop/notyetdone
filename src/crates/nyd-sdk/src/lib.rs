@@ -5,7 +5,7 @@ pub mod types;
 
 uniffi::setup_scaffolding!();
 
-pub use client::{NydClient, TaskDbClient};
+pub use client::NydClient;
 pub use error::SdkError;
 pub use types::{
     CreateProjectInput, CreateTaskInput, ImportMappingEntry, ProjectView, SavedFilterView,

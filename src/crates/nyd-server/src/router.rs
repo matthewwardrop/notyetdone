@@ -377,7 +377,7 @@ pub async fn graphiql_handler(State(state): State<AppState>) -> impl IntoRespons
         (
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({
-                "error": "GraphiQL is disabled. Start server with --enable-graphiql or NYD_ENABLE_GRAPHIQL=1 (or TASKDB_ENABLE_GRAPHIQL=1)"
+                "error": "GraphiQL is disabled. Start server with --enable-graphiql or NYD_ENABLE_GRAPHIQL=1"
             })),
         )
             .into_response()

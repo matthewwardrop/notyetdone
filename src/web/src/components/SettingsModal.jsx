@@ -52,7 +52,7 @@ export function SettingsModal({
                   }}
                   onClick={() => {
                     setBackendMode('server');
-                    localStorage.setItem('taskdb_mode', 'server');
+                    localStorage.setItem('nyd_mode', 'server');
                   }}
                 >
                   NotYetDone Server (nyd)
@@ -66,7 +66,7 @@ export function SettingsModal({
                   }}
                   onClick={() => {
                     setBackendMode('uniffi');
-                    localStorage.setItem('taskdb_mode', 'uniffi');
+                    localStorage.setItem('nyd_mode', 'uniffi');
                   }}
                 >
                   UniFFI Python Bridge
@@ -87,7 +87,7 @@ export function SettingsModal({
                         style={{ background: 'none', border: 'none', color: 'var(--primary-color)', fontSize: 11, cursor: 'pointer', padding: 0, fontWeight: 500 }}
                         onClick={() => {
                           setServerUrl('');
-                          localStorage.removeItem('taskdb_server');
+                          localStorage.removeItem('nyd_server');
                         }}
                       >
                         Reset to Default
@@ -99,7 +99,7 @@ export function SettingsModal({
                     value={serverUrl}
                     onChange={(e) => {
                       setServerUrl(e.target.value);
-                      localStorage.setItem('taskdb_server', e.target.value);
+                      localStorage.setItem('nyd_server', e.target.value);
                     }}
                     placeholder="Leave blank for current server (recommended)"
                     style={{ width: '100%', padding: '6px 8px', borderRadius: 4, border: '1px solid var(--border-strong)' }}
@@ -117,7 +117,7 @@ export function SettingsModal({
                     value={workspaceId}
                     onChange={(e) => {
                       setWorkspaceId(e.target.value);
-                      localStorage.setItem('taskdb_ws', e.target.value);
+                      localStorage.setItem('nyd_ws', e.target.value);
                     }}
                     style={{ width: '100%', padding: '6px 8px', borderRadius: 4, border: '1px solid var(--border-strong)' }}
                   />
@@ -140,7 +140,7 @@ export function SettingsModal({
                     value={apiToken}
                     onChange={(e) => {
                       setApiToken(e.target.value);
-                      localStorage.setItem('taskdb_token', e.target.value);
+                      localStorage.setItem('nyd_token', e.target.value);
                     }}
                     placeholder="tdb_..."
                     style={{ width: '100%', padding: '6px 8px', borderRadius: 4, border: '1px solid var(--border-strong)', fontFamily: showApiToken ? 'inherit' : 'monospace' }}
@@ -157,7 +157,7 @@ export function SettingsModal({
                   value={bridgeUrl}
                   onChange={(e) => {
                     setBridgeUrl(e.target.value);
-                    localStorage.setItem('taskdb_bridge', e.target.value);
+                    localStorage.setItem('nyd_bridge', e.target.value);
                   }}
                   placeholder="http://127.0.0.1:5174"
                   style={{ width: '100%', padding: '6px 8px', borderRadius: 4, border: '1px solid var(--border-strong)' }}

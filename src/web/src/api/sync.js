@@ -1,5 +1,5 @@
-export function attachMethods(TaskDbApiClient) {
-  Object.assign(TaskDbApiClient.prototype, {
+export function attachMethods(NydApiClient) {
+  Object.assign(NydApiClient.prototype, {
   async probeWorkspaceWatermark(workspaceId) {
     try {
       const query = `

@@ -89,9 +89,7 @@ impl ServerStore {
                     let mut allowed = allowed_str
                         .map(|s| s == "1" || s.eq_ignore_ascii_case("true"))
                         .unwrap_or(true);
-                    if let Ok(env_val) = std::env::var("NYD_ALLOW_REGISTRATION")
-                        .or_else(|_| std::env::var("TASKDB_ALLOW_REGISTRATION"))
-                    {
+                    if let Ok(env_val) = std::env::var("NYD_ALLOW_REGISTRATION") {
                         if env_val == "0" || env_val.eq_ignore_ascii_case("false") {
                             allowed = false;
                         }
@@ -436,9 +434,7 @@ impl ServerStore {
         let mut allowed = allowed_str
             .map(|s| s == "1" || s.eq_ignore_ascii_case("true"))
             .unwrap_or(true);
-        if let Ok(env_val) = std::env::var("NYD_ALLOW_REGISTRATION")
-            .or_else(|_| std::env::var("TASKDB_ALLOW_REGISTRATION"))
-        {
+        if let Ok(env_val) = std::env::var("NYD_ALLOW_REGISTRATION") {
             if env_val == "0" || env_val.eq_ignore_ascii_case("false") {
                 allowed = false;
             }

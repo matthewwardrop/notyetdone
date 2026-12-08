@@ -1,5 +1,5 @@
-export function attachMethods(TaskDbApiClient) {
-  Object.assign(TaskDbApiClient.prototype, {
+export function attachMethods(NydApiClient) {
+  Object.assign(NydApiClient.prototype, {
   async adminListUsers() {
     const res = await fetch(`${this.baseUrl}/v1/admin/users`, {
       method: 'GET',
