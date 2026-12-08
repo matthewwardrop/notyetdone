@@ -82,7 +82,7 @@ export { IsoDateInput, isMobileViewport };
 export function App() {
   // Connection / backend mode: 'server' (direct GraphQL/REST) vs 'uniffi' (local python bridge)
   const [backendMode, setBackendMode] = useState(
-    localStorage.getItem('nyd_mode') || 'server'
+    localStorage.getItem('nyd_cli_mode') || 'server'
   );
   const [serverUrl, setServerUrl] = useState(
     localStorage.getItem('nyd_server') || ''
@@ -1090,6 +1090,20 @@ export function App() {
       return;
     }
     setAuthStatus((prev) => ({ ...prev, loading: true }));
+    if (!localStorage.getItem('nyd_cli_mode')) {
+      try {
+        const probe = await fetch('/api/snapshot');
+        if (probe.ok) {
+          setBridgeUrl('');
+          setBackendMode('uniffi');
+          setAuthStatus({ loading: false, needsSetup: false, userCount: 1, allowRegistration: true });
+          setServerConnectionError(null);
+          return;
+        }
+      } catch {
+        // Not a local CLI bridge server; fall through to standard server auth check.
+      }
+    }
     try {
       let status;
       try {

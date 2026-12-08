@@ -13,6 +13,7 @@ path = "src/main.rs"
 nyd-core = { path = "../nyd-core", features = ["remote-import"] }
 nyd-sdk = { path = "../nyd-sdk" }
 nyd-server = { path = "../nyd-server", optional = true }
+axum = { workspace = true, optional = true }
 clap.workspace = true
 colored.workspace = true
 dirs.workspace = true
@@ -29,7 +30,7 @@ thiserror.workspace = true
 
 [features]
 default = ["bundle-ui"]
-server = ["dep:nyd-server"]
+server = ["dep:nyd-server", "dep:axum"]
 bundle-ui = ["server", "nyd-server/bundle-ui"]
 
 [lints]

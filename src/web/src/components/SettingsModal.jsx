@@ -24,6 +24,8 @@ export function SettingsModal({
   showSettingsModal,
   workspaceId,
 }) {
+  const isEmbedded = !import.meta.env.DEV;
+
   return (
     <>
       {/* Settings / Mode Switch Modal */}
@@ -45,33 +47,46 @@ export function SettingsModal({
               <div style={{ display: 'flex', gap: 10 }}>
                 <button
                   className={`btn-secondary ${backendMode === 'server' ? 'active' : ''}`}
+                  disabled={isEmbedded}
                   style={{
                     flex: 1,
                     borderColor: backendMode === 'server' ? 'var(--primary-color)' : '',
                     background: backendMode === 'server' ? 'var(--primary-light)' : '',
+                    opacity: isEmbedded ? 0.75 : 1,
+                    cursor: isEmbedded ? 'not-allowed' : 'pointer',
                   }}
                   onClick={() => {
+                    if (isEmbedded) return;
                     setBackendMode('server');
-                    localStorage.setItem('nyd_mode', 'server');
+                    localStorage.setItem('nyd_cli_mode', 'server');
                   }}
                 >
-                  NotYetDone Server (nyd)
+                  NotYetDone Server
                 </button>
                 <button
                   className={`btn-secondary ${backendMode === 'uniffi' ? 'active' : ''}`}
+                  disabled={isEmbedded}
                   style={{
                     flex: 1,
                     borderColor: backendMode === 'uniffi' ? 'var(--primary-color)' : '',
                     background: backendMode === 'uniffi' ? 'var(--primary-light)' : '',
+                    opacity: isEmbedded ? 0.75 : 1,
+                    cursor: isEmbedded ? 'not-allowed' : 'pointer',
                   }}
                   onClick={() => {
+                    if (isEmbedded) return;
                     setBackendMode('uniffi');
-                    localStorage.setItem('nyd_mode', 'uniffi');
+                    localStorage.setItem('nyd_cli_mode', 'uniffi');
                   }}
                 >
-                  UniFFI Python Bridge
+                  REST Bridge (e.g. CLI)
                 </button>
               </div>
+              {isEmbedded && (
+                <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                  Managed by the host server.
+                </p>
+              )}
             </div>
 
             {backendMode === 'server' ? (
@@ -81,7 +96,7 @@ export function SettingsModal({
                     <label style={{ fontSize: 11, fontWeight: 600 }}>
                       Server URL
                     </label>
-                    {serverUrl && (
+                    {!isEmbedded && serverUrl && (
                       <button
                         type="button"
                         style={{ background: 'none', border: 'none', color: 'var(--primary-color)', fontSize: 11, cursor: 'pointer', padding: 0, fontWeight: 500 }}
@@ -97,16 +112,27 @@ export function SettingsModal({
                   <input
                     type="text"
                     value={serverUrl}
+                    readOnly={isEmbedded}
+                    disabled={isEmbedded}
                     onChange={(e) => {
+                      if (isEmbedded) return;
                       setServerUrl(e.target.value);
                       localStorage.setItem('nyd_server', e.target.value);
                     }}
-                    placeholder="Leave blank for current server (recommended)"
-                    style={{ width: '100%', padding: '6px 8px', borderRadius: 4, border: '1px solid var(--border-strong)' }}
+                    placeholder={isEmbedded ? 'Current server' : 'Leave blank for current server (recommended)'}
+                    style={{
+                      width: '100%',
+                      padding: '6px 8px',
+                      borderRadius: 4,
+                      border: '1px solid var(--border-strong)',
+                      opacity: isEmbedded ? 0.75 : 1,
+                    }}
                   />
-                  <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                    Leave blank to automatically connect to this server.
-                  </p>
+                  {!isEmbedded && (
+                    <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                      Leave blank to automatically connect to this server.
+                    </p>
+                  )}
                 </div>
                 <div style={{ marginBottom: 12 }}>
                   <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 4 }}>
@@ -150,21 +176,32 @@ export function SettingsModal({
             ) : (
               <div style={{ marginBottom: 14 }}>
                 <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                  UniFFI Bridge URL
+                  REST Bridge URL
                 </label>
                 <input
                   type="text"
                   value={bridgeUrl}
+                  readOnly={isEmbedded}
+                  disabled={isEmbedded}
                   onChange={(e) => {
+                    if (isEmbedded) return;
                     setBridgeUrl(e.target.value);
                     localStorage.setItem('nyd_bridge', e.target.value);
                   }}
-                  placeholder="http://127.0.0.1:5174"
-                  style={{ width: '100%', padding: '6px 8px', borderRadius: 4, border: '1px solid var(--border-strong)' }}
+                  placeholder={isEmbedded ? 'Current origin' : 'Leave blank for current origin or http://127.0.0.1:4000'}
+                  style={{
+                    width: '100%',
+                    padding: '6px 8px',
+                    borderRadius: 4,
+                    border: '1px solid var(--border-strong)',
+                    opacity: isEmbedded ? 0.75 : 1,
+                  }}
                 />
-                <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                  Run <code>python3 python/bridge.py</code> in a terminal to serve your local SQLite + Automerge replica.
-                </p>
+                {!isEmbedded && (
+                  <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                    Run <code>nyd webui</code> (or <code>python3 examples/python/bridge.py</code>) to serve your local SQLite + Automerge replica.
+                  </p>
+                )}
               </div>
             )}
 

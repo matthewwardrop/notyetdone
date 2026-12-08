@@ -59,9 +59,8 @@ pub enum Command {
     /// Synchronize local database with remote server
     Sync(SyncArgs),
 
-    /// Start the NotYetDone server
-    #[command(alias = "server")]
-    Serve(ServeArgs),
+    /// Launch the local Web UI backed by the CLI database
+    Webui(WebuiArgs),
 }
 
 #[derive(Args, Debug)]
@@ -468,8 +467,12 @@ pub struct SyncArgs {
 }
 
 #[derive(Args, Debug)]
-pub struct ServeArgs {
-    /// Pass arbitrary arguments through to the server daemon
+pub struct WebuiArgs {
+    /// Address to bind the local Web UI HTTP server to (e.g. 127.0.0.1:4000)
+    #[arg(long, default_value = "127.0.0.1:4000")]
+    pub bind: String,
+
+    /// Pass additional arguments through
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     pub args: Vec<String>,
 }

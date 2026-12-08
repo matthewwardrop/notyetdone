@@ -354,3 +354,73 @@ fn test_cli_import_and_export_todoist() {
 fn output_str(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stdout).to_string()
 }
+
+fn collect_web_bridge_routes(dir: &std::path::Path, out: &mut std::collections::BTreeSet<String>) {
+    let entries = std::fs::read_dir(dir).expect("read web src dir");
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_web_bridge_routes(&path, out);
+            continue;
+        }
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if ext != "js" && ext != "jsx" {
+            continue;
+        }
+        let content = std::fs::read_to_string(&path).expect("read web source file");
+        let needle = "${bridgeUrl}/api/";
+        let mut rest = content.as_str();
+        while let Some(idx) = rest.find(needle) {
+            rest = &rest[idx + needle.len()..];
+            let mut raw = String::from("/api/");
+            let mut chars = rest.chars().peekable();
+            while let Some(c) = chars.next() {
+                if c == '$' && chars.peek() == Some(&'{') {
+                    chars.next();
+                    let mut depth = 1;
+                    for inner in chars.by_ref() {
+                        if inner == '{' {
+                            depth += 1;
+                        } else if inner == '}' {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                    }
+                    raw.push_str(":id");
+                } else if matches!(c, '?' | '`' | '\'' | '"' | ')' | ' ' | '\n' | '\r') {
+                    break;
+                } else {
+                    raw.push(c);
+                }
+            }
+            out.insert(raw);
+        }
+    }
+}
+
+#[test]
+fn test_webui_api_route_parity() {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let web_src = manifest_dir.join("../../web/src");
+    let serve_local_path = manifest_dir.join("src/serve_local.rs");
+
+    let mut web_routes = std::collections::BTreeSet::new();
+    collect_web_bridge_routes(&web_src, &mut web_routes);
+    assert!(
+        !web_routes.is_empty(),
+        "expected to find ${{bridgeUrl}}/api/... calls in {}",
+        web_src.display()
+    );
+
+    let serve_local_src =
+        std::fs::read_to_string(&serve_local_path).expect("read serve_local.rs");
+    for route in &web_routes {
+        let route_pattern = format!("\"{route}\"");
+        assert!(
+            serve_local_src.contains(&route_pattern),
+            "Web UI calls bridge route {route}, but {route_pattern} is missing from serve_local.rs"
+        );
+    }
+}
