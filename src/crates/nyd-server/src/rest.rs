@@ -649,29 +649,36 @@ pub async fn rest_import_workspace(
 ) -> Result<Json<nyd_core::plugins::ImportResult>, ServerError> {
     let actor_id = extract_actor_id(&state.store, &headers)?;
     let registry = nyd_core::plugins::PluginRegistry::new();
-    let importer = registry
-        .get_importer(&format)
-        .ok_or_else(|| ServerError::BadRequest(format!("Unsupported import format: {format}")))?;
+    if registry.get_importer(&format).is_none() {
+        return Err(ServerError::BadRequest(format!("Unsupported import format: {format}")));
+    }
 
     let payload_bytes = nyd_core::plugins::prepare_import_payload(&format, &body)
         .await
         .map_err(ServerError::BadRequest)?;
 
-    let store = ServerWorkspaceStore {
-        store: &state.store,
-        actor_id,
-        workspace_id: ws_id,
-    };
-    let ctx = nyd_core::plugins::ImportContext {
-        store: &store,
-        workspace_id: &ws_id.to_string(),
-        default_project_id: None,
-    };
+    let server_store = state.store.clone();
+    let format_owned = format.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<nyd_core::plugins::ImportResult, ServerError> {
+        let registry = nyd_core::plugins::PluginRegistry::new();
+        let importer = registry
+            .get_importer(&format_owned)
+            .ok_or_else(|| ServerError::BadRequest(format!("Unsupported import format: {format_owned}")))?;
 
-    let mut cursor = std::io::Cursor::new(payload_bytes);
-    let result = importer
-        .import(&mut cursor, &ctx)
-        .map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        let store = ServerWorkspaceStore::new(&server_store, actor_id, ws_id);
+        let ctx = nyd_core::plugins::ImportContext {
+            store: &store,
+            workspace_id: &ws_id.to_string(),
+            default_project_id: None,
+        };
+
+        let mut cursor = std::io::Cursor::new(payload_bytes);
+        importer
+            .import(&mut cursor, &ctx)
+            .map_err(|e| ServerError::BadRequest(e.to_string()))
+    })
+    .await
+    .map_err(|e| ServerError::BadRequest(format!("Import task failed: {e}")))??;
 
     Ok(Json(result))
 }
@@ -683,26 +690,34 @@ pub async fn rest_export_workspace(
 ) -> Result<axum::response::Response, ServerError> {
     let actor_id = extract_actor_id(&state.store, &headers)?;
     let registry = nyd_core::plugins::PluginRegistry::new();
-    let exporter = registry
-        .get_exporter(&format)
-        .ok_or_else(|| ServerError::BadRequest(format!("Unsupported export format: {format}")))?;
+    if registry.get_exporter(&format).is_none() {
+        return Err(ServerError::BadRequest(format!("Unsupported export format: {format}")));
+    }
 
-    let store = ServerWorkspaceStore {
-        store: &state.store,
-        actor_id,
-        workspace_id: ws_id,
-    };
-    let ctx = nyd_core::plugins::ExportContext {
-        store: &store,
-        workspace_id: &ws_id.to_string(),
-        project_id: None,
-        include_completed: true,
-    };
+    let server_store = state.store.clone();
+    let format_owned = format.clone();
+    let buffer = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, ServerError> {
+        let registry = nyd_core::plugins::PluginRegistry::new();
+        let exporter = registry
+            .get_exporter(&format_owned)
+            .ok_or_else(|| ServerError::BadRequest(format!("Unsupported export format: {format_owned}")))?;
 
-    let mut buffer = Vec::new();
-    exporter
-        .export(&mut buffer, &ctx)
-        .map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        let store = ServerWorkspaceStore::new(&server_store, actor_id, ws_id);
+        let ctx = nyd_core::plugins::ExportContext {
+            store: &store,
+            workspace_id: &ws_id.to_string(),
+            project_id: None,
+            include_completed: true,
+        };
+
+        let mut buffer = Vec::new();
+        exporter
+            .export(&mut buffer, &ctx)
+            .map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        Ok(buffer)
+    })
+    .await
+    .map_err(|e| ServerError::BadRequest(format!("Export task failed: {e}")))??;
 
     let content_type = match format.as_str() {
         "json" | "todoist" => "application/json",

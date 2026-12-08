@@ -208,22 +208,19 @@ pub fn project_server_task(
     Ok(())
 }
 
-pub fn load_server_task_view(conn: &mut DbConn, id: Uuid) -> Result<TaskView, ServerError> {
-    let tid = id.to_string();
-    let tags = db::get_task_tags(conn, &tid)?;
-    let labels = db::get_task_labels(conn, &tid)?;
-    let assignees = db::get_task_assignees(conn, &tid)?;
-
-    let row = db::get_task_index(conn, &tid)?
-        .ok_or_else(|| ServerError::NotFound(tid))?;
-
+pub fn task_view_from_row(
+    row: db::TaskIndexRow,
+    tags: Vec<String>,
+    labels: Vec<String>,
+    assignees: Vec<String>,
+) -> TaskView {
     let due = row.due_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
     let deadline = row.deadline_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
     let duration = row.duration_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
     let foreign_sync_ids =
         serde_json::from_str(&row.foreign_sync_ids_json).unwrap_or_default();
 
-    Ok(TaskView {
+    TaskView {
         id: row.id,
         workspace_id: row.workspace_id,
         project_id: row.project_id,
@@ -255,7 +252,41 @@ pub fn load_server_task_view(conn: &mut DbConn, id: Uuid) -> Result<TaskView, Se
         created_at: row.created_at,
         updated_at: row.updated_at,
         deleted: row.deleted != 0,
-    })
+    }
+}
+
+pub fn load_server_task_views_from_rows(
+    conn: &mut DbConn,
+    rows: Vec<db::TaskIndexRow>,
+) -> Result<Vec<TaskView>, ServerError> {
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let tids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let mut tags_map = db::get_task_tags_batch(conn, &tids)?;
+    let mut labels_map = db::get_task_labels_batch(conn, &tids)?;
+    let mut assignees_map = db::get_task_assignees_batch(conn, &tids)?;
+
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let tags = tags_map.remove(&row.id).unwrap_or_default();
+        let labels = labels_map.remove(&row.id).unwrap_or_default();
+        let assignees = assignees_map.remove(&row.id).unwrap_or_default();
+        out.push(task_view_from_row(row, tags, labels, assignees));
+    }
+    Ok(out)
+}
+
+pub fn load_server_task_view(conn: &mut DbConn, id: Uuid) -> Result<TaskView, ServerError> {
+    let tid = id.to_string();
+    let tags = db::get_task_tags(conn, &tid)?;
+    let labels = db::get_task_labels(conn, &tid)?;
+    let assignees = db::get_task_assignees(conn, &tid)?;
+
+    let row = db::get_task_index(conn, &tid)?
+        .ok_or_else(|| ServerError::NotFound(tid))?;
+
+    Ok(task_view_from_row(row, tags, labels, assignees))
 }
 
 pub fn load_server_project_view(conn: &mut DbConn, id: Uuid) -> Result<ProjectView, ServerError> {

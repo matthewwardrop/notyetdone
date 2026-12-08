@@ -266,43 +266,68 @@ pub async fn handle_ws_sync(mut socket: WebSocket, state: AppState, actor_id: Uu
                 last_seen_workspace_seq,
                 dirty_documents,
             } => {
-                match state.store.compute_delta_catalog(
-                    actor_id,
-                    workspace_id,
-                    last_seen_workspace_seq,
-                    &dirty_documents,
-                ) {
-                    Ok(catalog) => {
+                let store = state.store.clone();
+                let mut sess = std::mem::replace(&mut session, PeerSyncSession::new());
+                let join_res = tokio::task::spawn_blocking(move || {
+                    let catalog_res = store.compute_delta_catalog(
+                        actor_id,
+                        workspace_id,
+                        last_seen_workspace_seq,
+                        &dirty_documents,
+                    );
+                    let frames_res = catalog_res.map(|catalog| {
                         let active_docs = match &catalog {
                             SyncWireMessage::ServerDeltaCatalog {
                                 active_documents, ..
                             } => active_documents.clone(),
                             _ => Vec::new(),
                         };
-                        let _ = socket
-                            .send(WsMessage::Text(serde_json::to_string(&catalog).unwrap()))
-                            .await;
-
-                        // Immediately send initial sync frames for active documents
+                        let mut frames = Vec::with_capacity(active_docs.len());
                         for doc_ref in active_docs {
-                            if let Ok(Some(frame)) = state.store.generate_server_sync_frame(
+                            if let Ok(Some(frame)) = store.generate_server_sync_frame(
                                 actor_id,
-                                &mut session,
+                                &mut sess,
                                 workspace_id,
                                 doc_ref.document_id,
                                 doc_ref.entity_type,
                             ) {
-                                let _ = socket
-                                    .send(WsMessage::Text(serde_json::to_string(&frame).unwrap()))
-                                    .await;
+                                frames.push(frame);
                             }
                         }
+                        (catalog, frames)
+                    });
+                    (sess, frames_res)
+                })
+                .await;
+
+                match join_res {
+                    Ok((sess, Ok((catalog, frames)))) => {
+                        session = sess;
+                        let _ = socket
+                            .send(WsMessage::Text(serde_json::to_string(&catalog).unwrap()))
+                            .await;
+                        for frame in frames {
+                            let _ = socket
+                                .send(WsMessage::Text(serde_json::to_string(&frame).unwrap()))
+                                .await;
+                        }
+                    }
+                    Ok((sess, Err(e))) => {
+                        session = sess;
+                        let err_frame = SyncWireMessage::SyncErrorFrame {
+                            workspace_id,
+                            document_id: None,
+                            message: e.to_string(),
+                        };
+                        let _ = socket
+                            .send(WsMessage::Text(serde_json::to_string(&err_frame).unwrap()))
+                            .await;
                     }
                     Err(e) => {
                         let err_frame = SyncWireMessage::SyncErrorFrame {
                             workspace_id,
                             document_id: None,
-                            message: e.to_string(),
+                            message: format!("Sync worker failed: {e}"),
                         };
                         let _ = socket
                             .send(WsMessage::Text(serde_json::to_string(&err_frame).unwrap()))
@@ -317,26 +342,46 @@ pub async fn handle_ws_sync(mut socket: WebSocket, state: AppState, actor_id: Uu
                 sync_message_b64,
                 ..
             } => {
-                match state.store.process_doc_sync_frame(
-                    actor_id,
-                    &mut session,
-                    workspace_id,
-                    document_id,
-                    entity_type,
-                    &sync_message_b64,
-                ) {
-                    Ok(replies) => {
+                let store = state.store.clone();
+                let mut sess = std::mem::replace(&mut session, PeerSyncSession::new());
+                let join_res = tokio::task::spawn_blocking(move || {
+                    let res = store.process_doc_sync_frame(
+                        actor_id,
+                        &mut sess,
+                        workspace_id,
+                        document_id,
+                        entity_type,
+                        &sync_message_b64,
+                    );
+                    (sess, res)
+                })
+                .await;
+
+                match join_res {
+                    Ok((sess, Ok(replies))) => {
+                        session = sess;
                         for reply in replies {
                             let _ = socket
                                 .send(WsMessage::Text(serde_json::to_string(&reply).unwrap()))
                                 .await;
                         }
                     }
-                    Err(e) => {
+                    Ok((sess, Err(e))) => {
+                        session = sess;
                         let err_frame = SyncWireMessage::SyncErrorFrame {
                             workspace_id,
                             document_id: Some(document_id),
                             message: e.to_string(),
+                        };
+                        let _ = socket
+                            .send(WsMessage::Text(serde_json::to_string(&err_frame).unwrap()))
+                            .await;
+                    }
+                    Err(e) => {
+                        let err_frame = SyncWireMessage::SyncErrorFrame {
+                            workspace_id,
+                            document_id: Some(document_id),
+                            message: format!("Sync worker failed: {e}"),
                         };
                         let _ = socket
                             .send(WsMessage::Text(serde_json::to_string(&err_frame).unwrap()))

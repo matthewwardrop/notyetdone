@@ -806,6 +806,78 @@ pub fn get_task_assignees(conn: &mut DbConn, tid: &str) -> Result<Vec<String>, S
     })
 }
 
+pub fn get_task_tags_batch(
+    conn: &mut DbConn,
+    tids: &[String],
+) -> Result<std::collections::HashMap<String, Vec<String>>, ServerError> {
+    let mut map: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    if tids.is_empty() {
+        return Ok(map);
+    }
+    for chunk in tids.chunks(500) {
+        let rows: Vec<(String, String)> = with_conn!(conn, c => {
+            task_tags::table
+                .filter(task_tags::task_id.eq_any(chunk))
+                .order_by(task_tags::tag_id.asc())
+                .select((task_tags::task_id, task_tags::tag_id))
+                .load::<(String, String)>(c)
+                .map_err(ServerError::from)
+        })?;
+        for (tid, tag_id) in rows {
+            map.entry(tid).or_default().push(tag_id);
+        }
+    }
+    Ok(map)
+}
+
+pub fn get_task_labels_batch(
+    conn: &mut DbConn,
+    tids: &[String],
+) -> Result<std::collections::HashMap<String, Vec<String>>, ServerError> {
+    let mut map: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    if tids.is_empty() {
+        return Ok(map);
+    }
+    for chunk in tids.chunks(500) {
+        let rows: Vec<(String, String)> = with_conn!(conn, c => {
+            task_labels::table
+                .filter(task_labels::task_id.eq_any(chunk))
+                .order_by(task_labels::label.asc())
+                .select((task_labels::task_id, task_labels::label))
+                .load::<(String, String)>(c)
+                .map_err(ServerError::from)
+        })?;
+        for (tid, label) in rows {
+            map.entry(tid).or_default().push(label);
+        }
+    }
+    Ok(map)
+}
+
+pub fn get_task_assignees_batch(
+    conn: &mut DbConn,
+    tids: &[String],
+) -> Result<std::collections::HashMap<String, Vec<String>>, ServerError> {
+    let mut map: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    if tids.is_empty() {
+        return Ok(map);
+    }
+    for chunk in tids.chunks(500) {
+        let rows: Vec<(String, String)> = with_conn!(conn, c => {
+            task_assignees::table
+                .filter(task_assignees::task_id.eq_any(chunk))
+                .order_by(task_assignees::user_id.asc())
+                .select((task_assignees::task_id, task_assignees::user_id))
+                .load::<(String, String)>(c)
+                .map_err(ServerError::from)
+        })?;
+        for (tid, uid) in rows {
+            map.entry(tid).or_default().push(uid);
+        }
+    }
+    Ok(map)
+}
+
 // ============================================================================
 // Workspace Labels
 // ============================================================================
@@ -1121,6 +1193,24 @@ pub fn find_entity_by_foreign_id(
             .select(entity_foreign_ids::entity_id)
             .first::<String>(c)
             .optional()
+            .map_err(Into::into)
+    })
+}
+
+pub fn list_foreign_ids_for_workspace(
+    conn: &mut DbConn,
+    ws_id: &str,
+) -> Result<Vec<(String, String, String, String)>, ServerError> {
+    with_conn!(conn, c => {
+        entity_foreign_ids::table
+            .filter(entity_foreign_ids::workspace_id.eq(ws_id))
+            .select((
+                entity_foreign_ids::entity_type,
+                entity_foreign_ids::service,
+                entity_foreign_ids::foreign_id,
+                entity_foreign_ids::entity_id,
+            ))
+            .load::<(String, String, String, String)>(c)
             .map_err(Into::into)
     })
 }

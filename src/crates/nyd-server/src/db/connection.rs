@@ -23,6 +23,7 @@ impl CustomizeConnection<SqliteConnection, diesel::r2d2::Error> for SqliteCustom
     }
 }
 
+#[derive(Clone)]
 pub enum DbPool {
     Sqlite(Pool<ConnectionManager<SqliteConnection>>),
     Postgres(Pool<ConnectionManager<PgConnection>>),

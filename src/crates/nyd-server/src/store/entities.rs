@@ -15,7 +15,10 @@ use nyd_core::{
     UpdateTaskInput,
 };
 
-use super::projection::{load_server_project_view, load_server_task_view, persist_and_project_document};
+use super::projection::{
+    load_server_project_view, load_server_task_view, load_server_task_views_from_rows,
+    persist_and_project_document,
+};
 use super::workspaces::get_member_role_tx;
 use super::ServerStore;
 
@@ -82,171 +85,11 @@ impl ServerStore {
             return Err(ServerError::Forbidden("viewer cannot edit tasks".into()));
         }
 
-        let existing_bytes = db::get_document(&mut tx, &task_id.to_string(), &ws_id.to_string())?
-            .map(|d| d.automerge_bytes)
-            .ok_or_else(|| ServerError::NotFound(task_id.to_string()))?;
-
-        let mut doc = TaskDocument::from_bytes(&existing_bytes)?;
-        let now = Utc::now().to_rfc3339();
-
-        if let Some(title) = &input.title {
-            doc.set_title(title, &now)?;
-        }
-        if let Some(desc) = &input.description {
-            doc.update_description(desc, &now)?;
-        }
-        if let Some(sk) = &input.sort_key {
-            doc.set_sort_key(sk, &now)?;
-        }
-        if let Some(due) = &input.due {
-            let task_due = nyd_core::TaskDue {
-                date: due.date.clone(),
-                datetime: due.datetime.clone(),
-                timezone: due.timezone.clone(),
-                string: due.string.clone(),
-                lang: due.lang.clone(),
-                is_recurring: due.is_recurring,
-            };
-            doc.set_due(Some(&task_due), &now)?;
-        } else if let Some(due) = &input.due_date {
-            if due.trim().is_empty() {
-                doc.set_due(None, &now)?;
-            } else {
-                let existing_due = doc.state()?.due;
-                let updated = match existing_due {
-                    Some(mut d) => {
-                        d.date = due.clone();
-                        d
-                    }
-                    None => nyd_core::TaskDue {
-                        date: due.clone(),
-                        datetime: None,
-                        timezone: None,
-                        string: None,
-                        lang: None,
-                        is_recurring: false,
-                    },
-                };
-                doc.set_due(Some(&updated), &now)?;
-            }
-        }
-        if let Some(dl) = &input.deadline {
-            if dl.date.trim().is_empty() {
-                doc.set_deadline(None, &now)?;
-            } else {
-                let deadline = nyd_core::TaskDeadline {
-                    date: dl.date.clone(),
-                    lang: dl.lang.clone(),
-                };
-                doc.set_deadline(Some(&deadline), &now)?;
-            }
-        }
-        if input.clear_project {
-            doc.set_project_id(None, &now)?;
-        } else if let Some(pid_str) = &input.project_id {
-            let pid = Uuid::parse_str(pid_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
-            doc.set_project_id(Some(pid), &now)?;
-        }
-
-        let mut completed_copy: Option<TaskDocument> = None;
-        let mut did_complete = false;
-
-        if let Some(status_str) = &input.status {
-            let status = TaskStatus::parse(status_str);
-            let completed_at = if status == TaskStatus::Done {
-                Some(now.as_str())
-            } else {
-                None
-            };
-            doc.set_status(status, completed_at, &now)?;
-            if status == TaskStatus::Done {
-                did_complete = true;
-                if let TaskCompletionResult::Rescheduled { completed_copy: copy, .. } = doc.complete_task(Some(actor_id), &now)? {
-                    completed_copy = copy.map(|b| *b);
-                }
-            }
-        }
-        if let Some(completed) = input.is_completed {
-            if completed {
-                if !did_complete {
-                    if let TaskCompletionResult::Rescheduled { completed_copy: copy, .. } = doc.complete_task(Some(actor_id), &now)? {
-                        completed_copy = copy.map(|b| *b);
-                    }
-                }
-            } else {
-                doc.set_completed(false, None, &now)?;
-            }
-        }
-        if let Some(prio) = input.priority {
-            doc.set_priority(Some(prio), &now)?;
-        }
-        if let Some(assignee_str) = &input.assignee_id {
-            let uid =
-                Uuid::parse_str(assignee_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
-            doc.set_assignment(Some(uid), Some(actor_id), &now)?;
-        }
-        for tag_str in &input.add_tags {
-            let tid = Uuid::parse_str(tag_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
-            doc.add_tag(tid, &now)?;
-        }
-        for tag_str in &input.remove_tags {
-            let tid = Uuid::parse_str(tag_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
-            doc.remove_tag(tid, &now)?;
-        }
-        for label in &input.add_labels {
-            doc.add_label(label, &now)?;
-        }
-        for label in &input.remove_labels {
-            doc.remove_label(label, &now)?;
-        }
-        for uid_str in &input.add_assignees {
-            let uid = Uuid::parse_str(uid_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
-            doc.add_assignee(uid, &now)?;
-        }
-        for uid_str in &input.remove_assignees {
-            let uid = Uuid::parse_str(uid_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
-            doc.remove_assignee(uid, &now)?;
-        }
-        if let Some(ref fids) = input.foreign_sync_ids {
-            for (srv, val) in fids {
-                doc.set_foreign_sync_id(srv, val, &now)?;
-            }
-        }
-        if let Some((ref srv, ref val)) = input.set_foreign_sync_id {
-            doc.set_foreign_sync_id(srv, val, &now)?;
-        }
-        if let Some(ref srv) = input.remove_foreign_sync_id {
-            doc.remove_foreign_sync_id(srv, &now)?;
-        }
-
-        let bytes = doc.save();
-        let seq = persist_and_project_document(&mut tx, ws_id, task_id, EntityType::Task, &bytes)?;
+        let events = apply_update_task_in_tx(&mut tx, actor_id, ws_id, &input)?;
         let view = load_server_task_view(&mut tx, task_id)?;
-
-        let mut copy_event: Option<GqlWorkspaceEvent> = None;
-        if let Some(mut copy_doc) = completed_copy {
-            let copy_id = copy_doc.id()?;
-            let copy_bytes = copy_doc.save();
-            let copy_seq = persist_and_project_document(&mut tx, ws_id, copy_id, EntityType::Task, &copy_bytes)?;
-            copy_event = Some(GqlWorkspaceEvent {
-                workspace_id: ws_id.to_string(),
-                event_type: "TASK_CREATED".into(),
-                entity_id: Some(copy_id.to_string()),
-                current_seq: Some(copy_seq),
-                timestamp: Utc::now().to_rfc3339(),
-            });
-        }
-
         tx.commit()?;
 
-        self.broadcast_workspace_event(GqlWorkspaceEvent {
-            workspace_id: ws_id.to_string(),
-            event_type: "TASK_UPDATED".into(),
-            entity_id: Some(task_id.to_string()),
-            current_seq: Some(seq),
-            timestamp: Utc::now().to_rfc3339(),
-        });
-        if let Some(evt) = copy_event {
+        for evt in events {
             self.broadcast_workspace_event(evt);
         }
         Ok(view)
@@ -398,9 +241,17 @@ impl ServerStore {
         let mut out = HashMap::new();
         let ids_str: Vec<String> = project_ids.iter().map(|u| u.to_string()).collect();
         let rows = db::get_projects_batch(&mut conn, &ids_str)?;
+        let actor_str = actor_id.to_string();
+        let mut role_cache: HashMap<String, bool> = HashMap::new();
         for p in rows {
-            let role = db::get_member_role(&mut conn, &p.workspace_id, &actor_id.to_string())?;
-            if role.is_some() && p.deleted == 0 {
+            let can_read = if let Some(&allowed) = role_cache.get(&p.workspace_id) {
+                allowed
+            } else {
+                let allowed = db::get_member_role(&mut conn, &p.workspace_id, &actor_str)?.is_some();
+                role_cache.insert(p.workspace_id.clone(), allowed);
+                allowed
+            };
+            if can_read && p.deleted == 0 {
                 if let Ok(pid) = Uuid::parse_str(&p.id) {
                     out.insert(
                         pid,
@@ -434,13 +285,29 @@ impl ServerStore {
     ) -> Result<HashMap<Uuid, TaskView>, ServerError> {
         let mut conn = self.conn()?;
         let mut out = HashMap::new();
-        for &tid in task_ids {
-            if let Some(t) = db::get_task_index(&mut conn, &tid.to_string())? {
-                let role = db::get_member_role(&mut conn, &t.workspace_id, &actor_id.to_string())?;
-                if role.is_some() && t.deleted == 0 {
-                    let view = load_server_task_view(&mut conn, tid)?;
-                    out.insert(tid, view);
-                }
+        let ids_str: Vec<String> = task_ids.iter().map(|u| u.to_string()).collect();
+        let rows = db::get_tasks_batch(&mut conn, &ids_str)?;
+        let actor_str = actor_id.to_string();
+        let mut role_cache: HashMap<String, bool> = HashMap::new();
+        let mut allowed_rows = Vec::with_capacity(rows.len());
+        for t in rows {
+            if t.deleted != 0 {
+                continue;
+            }
+            let can_read = if let Some(&allowed) = role_cache.get(&t.workspace_id) {
+                allowed
+            } else {
+                let allowed = db::get_member_role(&mut conn, &t.workspace_id, &actor_str)?.is_some();
+                role_cache.insert(t.workspace_id.clone(), allowed);
+                allowed
+            };
+            if can_read {
+                allowed_rows.push(t);
+            }
+        }
+        for view in load_server_task_views_from_rows(&mut conn, allowed_rows)? {
+            if let Ok(tid) = Uuid::parse_str(&view.id) {
+                out.insert(tid, view);
             }
         }
         Ok(out)
@@ -556,15 +423,7 @@ impl ServerStore {
         }
 
         let rows = db::list_tasks(&mut conn, &workspace_id.to_string(), false)?;
-        let mut out = Vec::with_capacity(rows.len());
-        for r in rows {
-            if let Ok(tid) = Uuid::parse_str(&r.id) {
-                if let Ok(v) = load_server_task_view(&mut conn, tid) {
-                    out.push(v);
-                }
-            }
-        }
-        Ok(out)
+        load_server_task_views_from_rows(&mut conn, rows)
     }
 
     pub fn filter_tasks(
@@ -606,18 +465,11 @@ impl ServerStore {
             return Err(ServerError::Forbidden("no read access".into()));
         }
 
-        let rows = db::list_tasks(&mut conn, &workspace_id.to_string(), true)?;
-        let mut out = Vec::new();
-        for r in rows {
-            if r.deleted != 0 {
-                if let Ok(tid) = Uuid::parse_str(&r.id) {
-                    if let Ok(v) = load_server_task_view(&mut conn, tid) {
-                        out.push(v);
-                    }
-                }
-            }
-        }
-        Ok(out)
+        let rows: Vec<_> = db::list_tasks(&mut conn, &workspace_id.to_string(), true)?
+            .into_iter()
+            .filter(|r| r.deleted != 0)
+            .collect();
+        load_server_task_views_from_rows(&mut conn, rows)
     }
 
     pub fn list_projects(
@@ -940,90 +792,12 @@ impl ServerStore {
         let last_key = db::get_last_task_sort_key(&mut tx, &input.workspace_id)?;
         let sort_key = fractional_index_between(last_key.as_deref(), None)?;
         let task_id = Uuid::new_v4();
-        let now = Utc::now().to_rfc3339();
 
-        let mut doc = TaskDocument::new(task_id, ws_id, &input.title, &input.description, &sort_key, &now)?;
-        doc.set_creator_id(Some(actor_id), &now)?;
-        if let Some(pid_str) = &input.project_id {
-            let pid = Uuid::parse_str(pid_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
-            doc.set_project_id(Some(pid), &now)?;
-        }
-        if let Some(parent_str) = &input.parent_task_id {
-            let pid = Uuid::parse_str(parent_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
-            doc.set_parent_task_id(Some(pid), &now)?;
-        }
-        if let Some(prio) = input.priority {
-            doc.set_priority(Some(prio), &now)?;
-        }
-        if let Some(assignee_str) = &input.assignee_id {
-            let uid = Uuid::parse_str(assignee_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
-            doc.set_assignment(Some(uid), Some(actor_id), &now)?;
-        }
-        if let Some(due) = &input.due {
-            let task_due = nyd_core::TaskDue {
-                date: due.date.clone(),
-                datetime: due.datetime.clone(),
-                timezone: due.timezone.clone(),
-                string: due.string.clone(),
-                lang: due.lang.clone(),
-                is_recurring: due.is_recurring,
-            };
-            doc.set_due(Some(&task_due), &now)?;
-        } else if let Some(due) = &input.due_date {
-            if !due.trim().is_empty() {
-                let task_due = nyd_core::TaskDue {
-                    date: due.clone(),
-                    datetime: None,
-                    timezone: None,
-                    string: None,
-                    lang: None,
-                    is_recurring: false,
-                };
-                doc.set_due(Some(&task_due), &now)?;
-            }
-        }
-        if let Some(dl) = &input.deadline {
-            if !dl.date.trim().is_empty() {
-                let deadline = nyd_core::TaskDeadline {
-                    date: dl.date.clone(),
-                    lang: dl.lang.clone(),
-                };
-                doc.set_deadline(Some(&deadline), &now)?;
-            }
-        }
-        if let Some(dur) = &input.duration {
-            let unit = match dur.unit.to_lowercase().as_str() {
-                "day" | "days" | "d" => nyd_core::DurationUnit::Day,
-                _ => nyd_core::DurationUnit::Minute,
-            };
-            let duration = nyd_core::TaskDuration {
-                amount: dur.amount,
-                unit,
-            };
-            doc.set_duration(Some(&duration), &now)?;
-        }
-        for label in &input.labels {
-            doc.add_label(label, &now)?;
-        }
-        for (srv, val) in &input.foreign_sync_ids {
-            doc.set_foreign_sync_id(srv, val, &now)?;
-        }
-        if let Some(url) = &input.url {
-            doc.set_url(Some(url), &now)?;
-        }
-
-        let bytes = doc.save();
-        let seq = persist_and_project_document(&mut tx, ws_id, task_id, EntityType::Task, &bytes)?;
+        let evt = apply_create_task_in_tx(&mut tx, actor_id, ws_id, task_id, &sort_key, &input)?;
         let view = load_server_task_view(&mut tx, task_id)?;
         tx.commit()?;
 
-        self.broadcast_workspace_event(GqlWorkspaceEvent {
-            workspace_id: ws_id.to_string(),
-            event_type: "TASK_CREATED".into(),
-            entity_id: Some(task_id.to_string()),
-            current_seq: Some(seq),
-            timestamp: Utc::now().to_rfc3339(),
-        });
+        self.broadcast_workspace_event(evt);
         Ok(view)
     }
 
@@ -1041,41 +815,15 @@ impl ServerStore {
             return Err(ServerError::Forbidden("viewer cannot create projects".into()));
         }
 
-        let parent_id = match input.parent_project_id {
-            Some(ref p) => Some(Uuid::parse_str(p).map_err(|e| ServerError::BadRequest(e.to_string()))?),
-            None => None,
-        };
-
         let last_key = db::get_last_project_sort_key(&mut tx, &input.workspace_id)?;
         let sort_key = fractional_index_between(last_key.as_deref(), None)?;
         let project_id = Uuid::new_v4();
-        let now = Utc::now().to_rfc3339();
 
-        let mut doc = ProjectDocument::new(
-            project_id,
-            ws_id,
-            &input.name,
-            &input.description,
-            parent_id,
-            &sort_key,
-            &now,
-        )?;
-        for (srv, val) in &input.foreign_sync_ids {
-            doc.set_foreign_sync_id(srv, val, &now)?;
-        }
-
-        let bytes = doc.save();
-        let seq = persist_and_project_document(&mut tx, ws_id, project_id, EntityType::Project, &bytes)?;
+        let evt = apply_create_project_in_tx(&mut tx, ws_id, project_id, &sort_key, &input)?;
         let view = load_server_project_view(&mut tx, project_id)?;
         tx.commit()?;
 
-        self.broadcast_workspace_event(GqlWorkspaceEvent {
-            workspace_id: ws_id.to_string(),
-            event_type: "PROJECT_CREATED".into(),
-            entity_id: Some(project_id.to_string()),
-            current_seq: Some(seq),
-            timestamp: Utc::now().to_rfc3339(),
-        });
+        self.broadcast_workspace_event(evt);
         Ok(view)
     }
 
@@ -1096,69 +844,567 @@ impl ServerStore {
             return Err(ServerError::Forbidden("viewer cannot edit projects".into()));
         }
 
-        let existing_bytes = db::get_document(&mut tx, &project_id.to_string(), &ws_id.to_string())?
-            .map(|d| d.automerge_bytes)
-            .ok_or_else(|| ServerError::NotFound(project_id.to_string()))?;
-
-        let mut doc = ProjectDocument::from_bytes(&existing_bytes)?;
-        let now = Utc::now().to_rfc3339();
-
-        if let Some(n) = &input.name {
-            doc.set_name(n, &now)?;
-        }
-        if let Some(desc) = &input.description {
-            doc.update_description(desc, &now)?;
-        }
-        if input.clear_parent_project {
-            doc.set_parent_project_id(None, &now)?;
-        } else if let Some(ref parent_str) = input.parent_project_id {
-            let pid = Uuid::parse_str(parent_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
-            doc.set_parent_project_id(Some(pid), &now)?;
-        }
-        if let Some(ref st) = input.status {
-            doc.set_status(ProjectStatus::parse(st), &now)?;
-        }
-        if let Some(p) = input.priority {
-            doc.set_priority(Some(p), &now)?;
-        }
-        if let Some(ref sk) = input.sort_key {
-            doc.set_sort_key(sk, &now)?;
-        }
-        if let Some(ref fids) = input.foreign_sync_ids {
-            for (srv, val) in fids {
-                doc.set_foreign_sync_id(srv, val, &now)?;
-            }
-        }
-        if let Some((ref srv, ref val)) = input.set_foreign_sync_id {
-            doc.set_foreign_sync_id(srv, val, &now)?;
-        }
-        if let Some(ref srv) = input.remove_foreign_sync_id {
-            doc.remove_foreign_sync_id(srv, &now)?;
-        }
-
-        let bytes = doc.save();
-        let seq = persist_and_project_document(&mut tx, ws_id, project_id, EntityType::Project, &bytes)?;
+        let evt = apply_update_project_in_tx(&mut tx, ws_id, &input)?;
         let view = load_server_project_view(&mut tx, project_id)?;
         tx.commit()?;
 
-        self.broadcast_workspace_event(GqlWorkspaceEvent {
-            workspace_id: ws_id.to_string(),
-            event_type: "PROJECT_UPDATED".into(),
-            entity_id: Some(project_id.to_string()),
-            current_seq: Some(seq),
-            timestamp: Utc::now().to_rfc3339(),
-        });
+        self.broadcast_workspace_event(evt);
         Ok(view)
     }
+}
+
+fn apply_create_task_in_tx(
+    tx: &mut db::DbConn,
+    actor_id: Uuid,
+    ws_id: Uuid,
+    task_id: Uuid,
+    sort_key: &str,
+    input: &CreateTaskInput,
+) -> Result<GqlWorkspaceEvent, ServerError> {
+    let now = Utc::now().to_rfc3339();
+    let mut doc = TaskDocument::new(task_id, ws_id, &input.title, &input.description, sort_key, &now)?;
+    doc.set_creator_id(Some(actor_id), &now)?;
+    if let Some(pid_str) = &input.project_id {
+        let pid = Uuid::parse_str(pid_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        doc.set_project_id(Some(pid), &now)?;
+    }
+    if let Some(parent_str) = &input.parent_task_id {
+        let pid = Uuid::parse_str(parent_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        doc.set_parent_task_id(Some(pid), &now)?;
+    }
+    if let Some(prio) = input.priority {
+        doc.set_priority(Some(prio), &now)?;
+    }
+    if let Some(assignee_str) = &input.assignee_id {
+        let uid = Uuid::parse_str(assignee_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        doc.set_assignment(Some(uid), Some(actor_id), &now)?;
+    }
+    if let Some(due) = &input.due {
+        let task_due = nyd_core::TaskDue {
+            date: due.date.clone(),
+            datetime: due.datetime.clone(),
+            timezone: due.timezone.clone(),
+            string: due.string.clone(),
+            lang: due.lang.clone(),
+            is_recurring: due.is_recurring,
+        };
+        doc.set_due(Some(&task_due), &now)?;
+    } else if let Some(due) = &input.due_date {
+        if !due.trim().is_empty() {
+            let task_due = nyd_core::TaskDue {
+                date: due.clone(),
+                datetime: None,
+                timezone: None,
+                string: None,
+                lang: None,
+                is_recurring: false,
+            };
+            doc.set_due(Some(&task_due), &now)?;
+        }
+    }
+    if let Some(dl) = &input.deadline {
+        if !dl.date.trim().is_empty() {
+            let deadline = nyd_core::TaskDeadline {
+                date: dl.date.clone(),
+                lang: dl.lang.clone(),
+            };
+            doc.set_deadline(Some(&deadline), &now)?;
+        }
+    }
+    if let Some(dur) = &input.duration {
+        let unit = match dur.unit.to_lowercase().as_str() {
+            "day" | "days" | "d" => nyd_core::DurationUnit::Day,
+            _ => nyd_core::DurationUnit::Minute,
+        };
+        let duration = nyd_core::TaskDuration {
+            amount: dur.amount,
+            unit,
+        };
+        doc.set_duration(Some(&duration), &now)?;
+    }
+    for label in &input.labels {
+        doc.add_label(label, &now)?;
+    }
+    for (srv, val) in &input.foreign_sync_ids {
+        doc.set_foreign_sync_id(srv, val, &now)?;
+    }
+    if let Some(url) = &input.url {
+        doc.set_url(Some(url), &now)?;
+    }
+
+    let bytes = doc.save();
+    let seq = persist_and_project_document(tx, ws_id, task_id, EntityType::Task, &bytes)?;
+    Ok(GqlWorkspaceEvent {
+        workspace_id: ws_id.to_string(),
+        event_type: "TASK_CREATED".into(),
+        entity_id: Some(task_id.to_string()),
+        current_seq: Some(seq),
+        timestamp: Utc::now().to_rfc3339(),
+    })
+}
+
+fn apply_update_task_in_tx(
+    tx: &mut db::DbConn,
+    actor_id: Uuid,
+    ws_id: Uuid,
+    input: &UpdateTaskInput,
+) -> Result<Vec<GqlWorkspaceEvent>, ServerError> {
+    let task_id = Uuid::parse_str(&input.task_id).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+    let existing_bytes = db::get_document(tx, &task_id.to_string(), &ws_id.to_string())?
+        .map(|d| d.automerge_bytes)
+        .ok_or_else(|| ServerError::NotFound(task_id.to_string()))?;
+
+    let mut doc = TaskDocument::from_bytes(&existing_bytes)?;
+    let now = Utc::now().to_rfc3339();
+
+    if let Some(title) = &input.title {
+        doc.set_title(title, &now)?;
+    }
+    if let Some(desc) = &input.description {
+        doc.update_description(desc, &now)?;
+    }
+    if let Some(sk) = &input.sort_key {
+        doc.set_sort_key(sk, &now)?;
+    }
+    if let Some(due) = &input.due {
+        let task_due = nyd_core::TaskDue {
+            date: due.date.clone(),
+            datetime: due.datetime.clone(),
+            timezone: due.timezone.clone(),
+            string: due.string.clone(),
+            lang: due.lang.clone(),
+            is_recurring: due.is_recurring,
+        };
+        doc.set_due(Some(&task_due), &now)?;
+    } else if let Some(due) = &input.due_date {
+        if due.trim().is_empty() {
+            doc.set_due(None, &now)?;
+        } else {
+            let existing_due = doc.state()?.due;
+            let updated = match existing_due {
+                Some(mut d) => {
+                    d.date = due.clone();
+                    d
+                }
+                None => nyd_core::TaskDue {
+                    date: due.clone(),
+                    datetime: None,
+                    timezone: None,
+                    string: None,
+                    lang: None,
+                    is_recurring: false,
+                },
+            };
+            doc.set_due(Some(&updated), &now)?;
+        }
+    }
+    if let Some(dl) = &input.deadline {
+        if dl.date.trim().is_empty() {
+            doc.set_deadline(None, &now)?;
+        } else {
+            let deadline = nyd_core::TaskDeadline {
+                date: dl.date.clone(),
+                lang: dl.lang.clone(),
+            };
+            doc.set_deadline(Some(&deadline), &now)?;
+        }
+    }
+    if input.clear_project {
+        doc.set_project_id(None, &now)?;
+    } else if let Some(pid_str) = &input.project_id {
+        let pid = Uuid::parse_str(pid_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        doc.set_project_id(Some(pid), &now)?;
+    }
+
+    let mut completed_copy: Option<TaskDocument> = None;
+    let mut did_complete = false;
+
+    if let Some(status_str) = &input.status {
+        let status = TaskStatus::parse(status_str);
+        let completed_at = if status == TaskStatus::Done {
+            Some(now.as_str())
+        } else {
+            None
+        };
+        doc.set_status(status, completed_at, &now)?;
+        if status == TaskStatus::Done {
+            did_complete = true;
+            if let TaskCompletionResult::Rescheduled { completed_copy: copy, .. } =
+                doc.complete_task(Some(actor_id), &now)?
+            {
+                completed_copy = copy.map(|b| *b);
+            }
+        }
+    }
+    if let Some(completed) = input.is_completed {
+        if completed {
+            if !did_complete {
+                if let TaskCompletionResult::Rescheduled { completed_copy: copy, .. } =
+                    doc.complete_task(Some(actor_id), &now)?
+                {
+                    completed_copy = copy.map(|b| *b);
+                }
+            }
+        } else {
+            doc.set_completed(false, None, &now)?;
+        }
+    }
+    if let Some(prio) = input.priority {
+        doc.set_priority(Some(prio), &now)?;
+    }
+    if let Some(assignee_str) = &input.assignee_id {
+        let uid = Uuid::parse_str(assignee_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        doc.set_assignment(Some(uid), Some(actor_id), &now)?;
+    }
+    for tag_str in &input.add_tags {
+        let tid = Uuid::parse_str(tag_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        doc.add_tag(tid, &now)?;
+    }
+    for tag_str in &input.remove_tags {
+        let tid = Uuid::parse_str(tag_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        doc.remove_tag(tid, &now)?;
+    }
+    for label in &input.add_labels {
+        doc.add_label(label, &now)?;
+    }
+    for label in &input.remove_labels {
+        doc.remove_label(label, &now)?;
+    }
+    for uid_str in &input.add_assignees {
+        let uid = Uuid::parse_str(uid_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        doc.add_assignee(uid, &now)?;
+    }
+    for uid_str in &input.remove_assignees {
+        let uid = Uuid::parse_str(uid_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        doc.remove_assignee(uid, &now)?;
+    }
+    if let Some(ref fids) = input.foreign_sync_ids {
+        for (srv, val) in fids {
+            doc.set_foreign_sync_id(srv, val, &now)?;
+        }
+    }
+    if let Some((ref srv, ref val)) = input.set_foreign_sync_id {
+        doc.set_foreign_sync_id(srv, val, &now)?;
+    }
+    if let Some(ref srv) = input.remove_foreign_sync_id {
+        doc.remove_foreign_sync_id(srv, &now)?;
+    }
+
+    let bytes = doc.save();
+    let seq = persist_and_project_document(tx, ws_id, task_id, EntityType::Task, &bytes)?;
+    let mut events = vec![GqlWorkspaceEvent {
+        workspace_id: ws_id.to_string(),
+        event_type: "TASK_UPDATED".into(),
+        entity_id: Some(task_id.to_string()),
+        current_seq: Some(seq),
+        timestamp: Utc::now().to_rfc3339(),
+    }];
+
+    if let Some(mut copy_doc) = completed_copy {
+        let copy_id = copy_doc.id()?;
+        let copy_bytes = copy_doc.save();
+        let copy_seq = persist_and_project_document(tx, ws_id, copy_id, EntityType::Task, &copy_bytes)?;
+        events.push(GqlWorkspaceEvent {
+            workspace_id: ws_id.to_string(),
+            event_type: "TASK_CREATED".into(),
+            entity_id: Some(copy_id.to_string()),
+            current_seq: Some(copy_seq),
+            timestamp: Utc::now().to_rfc3339(),
+        });
+    }
+    Ok(events)
+}
+
+fn apply_create_project_in_tx(
+    tx: &mut db::DbConn,
+    ws_id: Uuid,
+    project_id: Uuid,
+    sort_key: &str,
+    input: &CreateProjectInput,
+) -> Result<GqlWorkspaceEvent, ServerError> {
+    let parent_id = match input.parent_project_id {
+        Some(ref p) => Some(Uuid::parse_str(p).map_err(|e| ServerError::BadRequest(e.to_string()))?),
+        None => None,
+    };
+    let now = Utc::now().to_rfc3339();
+    let mut doc = ProjectDocument::new(
+        project_id,
+        ws_id,
+        &input.name,
+        &input.description,
+        parent_id,
+        sort_key,
+        &now,
+    )?;
+    for (srv, val) in &input.foreign_sync_ids {
+        doc.set_foreign_sync_id(srv, val, &now)?;
+    }
+
+    let bytes = doc.save();
+    let seq = persist_and_project_document(tx, ws_id, project_id, EntityType::Project, &bytes)?;
+    Ok(GqlWorkspaceEvent {
+        workspace_id: ws_id.to_string(),
+        event_type: "PROJECT_CREATED".into(),
+        entity_id: Some(project_id.to_string()),
+        current_seq: Some(seq),
+        timestamp: Utc::now().to_rfc3339(),
+    })
+}
+
+fn apply_update_project_in_tx(
+    tx: &mut db::DbConn,
+    ws_id: Uuid,
+    input: &UpdateProjectInput,
+) -> Result<GqlWorkspaceEvent, ServerError> {
+    let project_id =
+        Uuid::parse_str(&input.project_id).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+    let existing_bytes = db::get_document(tx, &project_id.to_string(), &ws_id.to_string())?
+        .map(|d| d.automerge_bytes)
+        .ok_or_else(|| ServerError::NotFound(project_id.to_string()))?;
+
+    let mut doc = ProjectDocument::from_bytes(&existing_bytes)?;
+    let now = Utc::now().to_rfc3339();
+
+    if let Some(n) = &input.name {
+        doc.set_name(n, &now)?;
+    }
+    if let Some(desc) = &input.description {
+        doc.update_description(desc, &now)?;
+    }
+    if input.clear_parent_project {
+        doc.set_parent_project_id(None, &now)?;
+    } else if let Some(ref parent_str) = input.parent_project_id {
+        let pid = Uuid::parse_str(parent_str).map_err(|e| ServerError::BadRequest(e.to_string()))?;
+        doc.set_parent_project_id(Some(pid), &now)?;
+    }
+    if let Some(ref st) = input.status {
+        doc.set_status(ProjectStatus::parse(st), &now)?;
+    }
+    if let Some(p) = input.priority {
+        doc.set_priority(Some(p), &now)?;
+    }
+    if let Some(ref sk) = input.sort_key {
+        doc.set_sort_key(sk, &now)?;
+    }
+    if let Some(ref fids) = input.foreign_sync_ids {
+        for (srv, val) in fids {
+            doc.set_foreign_sync_id(srv, val, &now)?;
+        }
+    }
+    if let Some((ref srv, ref val)) = input.set_foreign_sync_id {
+        doc.set_foreign_sync_id(srv, val, &now)?;
+    }
+    if let Some(ref srv) = input.remove_foreign_sync_id {
+        doc.remove_foreign_sync_id(srv, &now)?;
+    }
+
+    let bytes = doc.save();
+    let seq = persist_and_project_document(tx, ws_id, project_id, EntityType::Project, &bytes)?;
+    Ok(GqlWorkspaceEvent {
+        workspace_id: ws_id.to_string(),
+        event_type: "PROJECT_UPDATED".into(),
+        entity_id: Some(project_id.to_string()),
+        current_seq: Some(seq),
+        timestamp: Utc::now().to_rfc3339(),
+    })
+}
+
+const IMPORT_BATCH_CHUNK_SIZE: usize = 50;
+
+enum BatchOp {
+    CreateProject { id: Uuid, input: CreateProjectInput },
+    UpdateProject { input: UpdateProjectInput },
+    CreateTask { id: Uuid, input: CreateTaskInput },
+    UpdateTask { input: UpdateTaskInput },
+}
+
+#[derive(Default)]
+pub struct WorkspaceImportBatch {
+    foreign_cache: HashMap<(String, String, String), String>,
+    ops: Vec<BatchOp>,
 }
 
 pub struct ServerWorkspaceStore<'a> {
     pub store: &'a ServerStore,
     pub actor_id: Uuid,
     pub workspace_id: Uuid,
+    batch: std::sync::Mutex<Option<WorkspaceImportBatch>>,
+}
+
+impl<'a> ServerWorkspaceStore<'a> {
+    pub fn new(store: &'a ServerStore, actor_id: Uuid, workspace_id: Uuid) -> Self {
+        Self {
+            store,
+            actor_id,
+            workspace_id,
+            batch: std::sync::Mutex::new(None),
+        }
+    }
+
+    fn flush_ops(&self, ops: Vec<BatchOp>) -> Result<(), ServerError> {
+        if ops.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.store.conn()?;
+        let mut tx = TxGuard::new(&mut conn)?;
+        let role = get_member_role_tx(&mut tx, self.workspace_id, self.actor_id)?;
+        if !role.can_edit() {
+            return Err(ServerError::Forbidden("viewer cannot import into workspace".into()));
+        }
+
+        let ws_str = self.workspace_id.to_string();
+        let mut last_task_key: Option<String> = None;
+        let mut last_proj_key: Option<String> = None;
+        let mut last_event: Option<GqlWorkspaceEvent> = None;
+
+        for op in ops {
+            match op {
+                BatchOp::CreateProject { id, input } => {
+                    if last_proj_key.is_none() {
+                        last_proj_key = db::get_last_project_sort_key(&mut tx, &ws_str)?;
+                    }
+                    let sort_key = fractional_index_between(last_proj_key.as_deref(), None)?;
+                    last_proj_key = Some(sort_key.clone());
+                    last_event = Some(apply_create_project_in_tx(
+                        &mut tx,
+                        self.workspace_id,
+                        id,
+                        &sort_key,
+                        &input,
+                    )?);
+                }
+                BatchOp::UpdateProject { input } => {
+                    last_event = Some(apply_update_project_in_tx(&mut tx, self.workspace_id, &input)?);
+                }
+                BatchOp::CreateTask { id, input } => {
+                    if last_task_key.is_none() {
+                        last_task_key = db::get_last_task_sort_key(&mut tx, &ws_str)?;
+                    }
+                    let sort_key = fractional_index_between(last_task_key.as_deref(), None)?;
+                    last_task_key = Some(sort_key.clone());
+                    last_event = Some(apply_create_task_in_tx(
+                        &mut tx,
+                        self.actor_id,
+                        self.workspace_id,
+                        id,
+                        &sort_key,
+                        &input,
+                    )?);
+                }
+                BatchOp::UpdateTask { input } => {
+                    let events = apply_update_task_in_tx(&mut tx, self.actor_id, self.workspace_id, &input)?;
+                    if let Some(evt) = events.into_iter().last() {
+                        last_event = Some(evt);
+                    }
+                }
+            }
+        }
+
+        tx.commit()?;
+        if let Some(evt) = last_event {
+            self.store.broadcast_workspace_event(evt);
+        }
+        Ok(())
+    }
+}
+
+fn extract_foreign_id_key(val: &serde_json::Value) -> Option<String> {
+    if let Some(s) = val.as_str() {
+        Some(s.to_string())
+    } else if let Some(n) = val.as_i64() {
+        Some(n.to_string())
+    } else {
+        val.get("id").and_then(|v| {
+            v.as_str()
+                .map(str::to_string)
+                .or_else(|| v.as_i64().map(|n| n.to_string()))
+        })
+    }
+}
+
+fn minimal_project_view(id: String, workspace_id: String, name: String) -> ProjectView {
+    ProjectView {
+        id,
+        workspace_id,
+        raw_parent_id: None,
+        effective_parent_id: None,
+        has_cycle_conflict: false,
+        name,
+        description: String::new(),
+        status: "active".into(),
+        priority: None,
+        sort_key: String::new(),
+        tags: Vec::new(),
+        foreign_sync_ids: Default::default(),
+        deleted: false,
+    }
+}
+
+fn minimal_task_view(id: String, workspace_id: String, title: String) -> TaskView {
+    TaskView {
+        id,
+        workspace_id,
+        project_id: None,
+        section_id: None,
+        parent_task_id: None,
+        title,
+        description: String::new(),
+        status: "todo".into(),
+        is_completed: false,
+        priority: None,
+        sort_key: String::new(),
+        day_order: None,
+        is_collapsed: false,
+        creator_id: None,
+        assignee_id: None,
+        assigner_id: None,
+        completed_by_id: None,
+        start_date: None,
+        due_date: None,
+        due: None,
+        deadline: None,
+        duration: None,
+        completed_at: None,
+        tags: Vec::new(),
+        labels: Vec::new(),
+        assignees: Vec::new(),
+        foreign_sync_ids: Default::default(),
+        url: None,
+        created_at: String::new(),
+        updated_at: String::new(),
+        deleted: false,
+    }
 }
 
 impl<'a> nyd_core::dto::SyncEntityStore for ServerWorkspaceStore<'a> {
+    fn begin_batch(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let mut conn = self.store.conn()?;
+        let rows = db::list_foreign_ids_for_workspace(&mut conn, &self.workspace_id.to_string())?;
+        let mut cache = HashMap::with_capacity(rows.len());
+        for (etype, srv, fid, eid) in rows {
+            cache.insert((etype, srv, fid), eid);
+        }
+        let mut guard = self.batch.lock().unwrap();
+        *guard = Some(WorkspaceImportBatch {
+            foreign_cache: cache,
+            ops: Vec::with_capacity(IMPORT_BATCH_CHUNK_SIZE),
+        });
+        Ok(())
+    }
+
+    fn commit_batch(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let mut ops = {
+            let mut guard = self.batch.lock().unwrap();
+            guard.take().map(|b| b.ops).unwrap_or_default()
+        };
+        while !ops.is_empty() {
+            let split_at = ops.len().min(IMPORT_BATCH_CHUNK_SIZE);
+            let chunk: Vec<BatchOp> = ops.drain(..split_at).collect();
+            self.flush_ops(chunk)?;
+        }
+        Ok(())
+    }
+
     fn find_by_foreign_id(
         &self,
         workspace_id: &str,
@@ -1166,6 +1412,17 @@ impl<'a> nyd_core::dto::SyncEntityStore for ServerWorkspaceStore<'a> {
         service: &str,
         foreign_id: &str,
     ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        {
+            let guard = self.batch.lock().unwrap();
+            if let Some(batch) = guard.as_ref() {
+                let key = (
+                    entity_type.to_string(),
+                    service.to_string(),
+                    foreign_id.to_string(),
+                );
+                return Ok(batch.foreign_cache.get(&key).cloned());
+            }
+        }
         self.store
             .find_by_foreign_sync_id(workspace_id, entity_type, service, foreign_id)
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
@@ -1175,6 +1432,32 @@ impl<'a> nyd_core::dto::SyncEntityStore for ServerWorkspaceStore<'a> {
         &self,
         input: CreateProjectInput,
     ) -> Result<ProjectView, Box<dyn std::error::Error + Send + Sync>> {
+        let mut guard = self.batch.lock().unwrap();
+        if let Some(batch) = guard.as_mut() {
+            let id = Uuid::new_v4();
+            let id_str = id.to_string();
+            for (srv, val) in &input.foreign_sync_ids {
+                if let Some(fid) = extract_foreign_id_key(val) {
+                    batch
+                        .foreign_cache
+                        .insert(("project".into(), srv.clone(), fid), id_str.clone());
+                }
+            }
+            let ws_id = input.workspace_id.clone();
+            let name = input.name.clone();
+            batch.ops.push(BatchOp::CreateProject { id, input });
+            let chunk = if batch.ops.len() >= IMPORT_BATCH_CHUNK_SIZE {
+                Some(std::mem::take(&mut batch.ops))
+            } else {
+                None
+            };
+            drop(guard);
+            if let Some(ops) = chunk {
+                self.flush_ops(ops)?;
+            }
+            return Ok(minimal_project_view(id_str, ws_id, name));
+        }
+        drop(guard);
         self.store
             .command_create_project_input(self.actor_id, input)
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
@@ -1184,6 +1467,31 @@ impl<'a> nyd_core::dto::SyncEntityStore for ServerWorkspaceStore<'a> {
         &self,
         input: UpdateProjectInput,
     ) -> Result<ProjectView, Box<dyn std::error::Error + Send + Sync>> {
+        let mut guard = self.batch.lock().unwrap();
+        if let Some(batch) = guard.as_mut() {
+            let id_str = input.project_id.clone();
+            let ws_id = input.workspace_id.clone();
+            let name = input.name.clone().unwrap_or_default();
+            if let Some((srv, val)) = &input.set_foreign_sync_id {
+                if let Some(fid) = extract_foreign_id_key(val) {
+                    batch
+                        .foreign_cache
+                        .insert(("project".into(), srv.clone(), fid), id_str.clone());
+                }
+            }
+            batch.ops.push(BatchOp::UpdateProject { input });
+            let chunk = if batch.ops.len() >= IMPORT_BATCH_CHUNK_SIZE {
+                Some(std::mem::take(&mut batch.ops))
+            } else {
+                None
+            };
+            drop(guard);
+            if let Some(ops) = chunk {
+                self.flush_ops(ops)?;
+            }
+            return Ok(minimal_project_view(id_str, ws_id, name));
+        }
+        drop(guard);
         self.store
             .command_update_project_input(self.actor_id, input)
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
@@ -1193,6 +1501,32 @@ impl<'a> nyd_core::dto::SyncEntityStore for ServerWorkspaceStore<'a> {
         &self,
         input: CreateTaskInput,
     ) -> Result<TaskView, Box<dyn std::error::Error + Send + Sync>> {
+        let mut guard = self.batch.lock().unwrap();
+        if let Some(batch) = guard.as_mut() {
+            let id = Uuid::new_v4();
+            let id_str = id.to_string();
+            for (srv, val) in &input.foreign_sync_ids {
+                if let Some(fid) = extract_foreign_id_key(val) {
+                    batch
+                        .foreign_cache
+                        .insert(("task".into(), srv.clone(), fid), id_str.clone());
+                }
+            }
+            let ws_id = input.workspace_id.clone();
+            let title = input.title.clone();
+            batch.ops.push(BatchOp::CreateTask { id, input });
+            let chunk = if batch.ops.len() >= IMPORT_BATCH_CHUNK_SIZE {
+                Some(std::mem::take(&mut batch.ops))
+            } else {
+                None
+            };
+            drop(guard);
+            if let Some(ops) = chunk {
+                self.flush_ops(ops)?;
+            }
+            return Ok(minimal_task_view(id_str, ws_id, title));
+        }
+        drop(guard);
         self.store
             .command_create_task_input(self.actor_id, input)
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
@@ -1202,6 +1536,31 @@ impl<'a> nyd_core::dto::SyncEntityStore for ServerWorkspaceStore<'a> {
         &self,
         input: UpdateTaskInput,
     ) -> Result<TaskView, Box<dyn std::error::Error + Send + Sync>> {
+        let mut guard = self.batch.lock().unwrap();
+        if let Some(batch) = guard.as_mut() {
+            let id_str = input.task_id.clone();
+            let ws_id = input.workspace_id.clone();
+            let title = input.title.clone().unwrap_or_default();
+            if let Some((srv, val)) = &input.set_foreign_sync_id {
+                if let Some(fid) = extract_foreign_id_key(val) {
+                    batch
+                        .foreign_cache
+                        .insert(("task".into(), srv.clone(), fid), id_str.clone());
+                }
+            }
+            batch.ops.push(BatchOp::UpdateTask { input });
+            let chunk = if batch.ops.len() >= IMPORT_BATCH_CHUNK_SIZE {
+                Some(std::mem::take(&mut batch.ops))
+            } else {
+                None
+            };
+            drop(guard);
+            if let Some(ops) = chunk {
+                self.flush_ops(ops)?;
+            }
+            return Ok(minimal_task_view(id_str, ws_id, title));
+        }
+        drop(guard);
         self.store
             .command_update_task(self.actor_id, input)
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)

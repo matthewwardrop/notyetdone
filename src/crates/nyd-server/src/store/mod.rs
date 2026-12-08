@@ -39,6 +39,7 @@ struct PendingWorkspaceEvent {
     task_spawned: bool,
 }
 
+#[derive(Clone)]
 pub struct ServerStore {
     pool: DbPool,
     event_tx: tokio::sync::broadcast::Sender<GqlWorkspaceEvent>,
