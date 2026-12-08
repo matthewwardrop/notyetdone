@@ -348,10 +348,140 @@ export function SortIcon({ size = 14, color = 'currentColor' }) {
 export function DeadlineIcon({ size = 14, color = '#d1453b' }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <circle cx="12" cy="12" r="9" stroke={color} strokeWidth="1.8" />
-      <path d="M12 7v5l3 3" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="12" cy="13" r="8" stroke={color} strokeWidth="1.8" />
+      <path d="M12 9v4l2.5 2.5" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5 3 2 6M19 3l3 3" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M6.5 19.5 4.5 21.5M17.5 19.5 19.5 21.5" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
+}
+
+/**
+ * Returns semantic urgency color for a due date or deadline:
+ * - Red (#d1453b): date/time has passed
+ * - Yellow/Amber (#d97706): within the next 7 days
+ * - Green (#058527): 7 or more days in the future
+ */
+export function getDateUrgencyColor(dateValue, fallbackColor = '#808080') {
+  if (!dateValue || typeof dateValue !== 'string') return fallbackColor;
+  const trimmed = dateValue.trim();
+  if (!trimmed) return fallbackColor;
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const oneWeekOut = todayStart + 7 * 86400000;
+
+  // Date-only YYYY-MM-DD
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnlyMatch) {
+    const targetMs = new Date(
+      Number(dateOnlyMatch[1]),
+      Number(dateOnlyMatch[2]) - 1,
+      Number(dateOnlyMatch[3])
+    ).getTime();
+    if (targetMs < todayStart) return '#d1453b';
+    if (targetMs < oneWeekOut) return '#d97706';
+    return '#058527';
+  }
+
+  // Date + time (ISO or space-separated)
+  const normalized = trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T');
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) return fallbackColor;
+
+  const targetMs = parsed.getTime();
+  if (targetMs < now.getTime()) return '#d1453b';
+  if (targetMs < oneWeekOut) return '#d97706';
+  return '#058527';
+}
+
+/**
+ * Returns a human-readable tooltip for a due date or deadline, e.g.:
+ * - "3 days overdue" / "Due today" / "5 days before due"
+ * - "3 days past deadline" / "Deadline today" / "5 days before deadline"
+ */
+export function getDateUrgencyTooltip(dateValue, kind = 'due') {
+  if (!dateValue || typeof dateValue !== 'string') return '';
+  const trimmed = dateValue.trim();
+  if (!trimmed) return '';
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const isDeadline = kind === 'deadline';
+
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnlyMatch) {
+    const targetMs = new Date(
+      Number(dateOnlyMatch[1]),
+      Number(dateOnlyMatch[2]) - 1,
+      Number(dateOnlyMatch[3])
+    ).getTime();
+    const diffDays = Math.round((targetMs - todayStart) / 86400000);
+    if (diffDays < 0) {
+      const d = Math.abs(diffDays);
+      return isDeadline
+        ? `${d} ${d === 1 ? 'day' : 'days'} past deadline`
+        : `${d} ${d === 1 ? 'day' : 'days'} overdue`;
+    }
+    if (diffDays === 0) {
+      return isDeadline ? 'Deadline today' : 'Due today';
+    }
+    return isDeadline
+      ? `${diffDays} ${diffDays === 1 ? 'day' : 'days'} before deadline`
+      : `${diffDays} ${diffDays === 1 ? 'day' : 'days'} before due`;
+  }
+
+  const normalized = trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T');
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) return '';
+
+  const targetDayStart = new Date(
+    parsed.getFullYear(),
+    parsed.getMonth(),
+    parsed.getDate()
+  ).getTime();
+  const diffDays = Math.round((targetDayStart - todayStart) / 86400000);
+
+  if (diffDays < 0) {
+    const d = Math.abs(diffDays);
+    return isDeadline
+      ? `${d} ${d === 1 ? 'day' : 'days'} past deadline`
+      : `${d} ${d === 1 ? 'day' : 'days'} overdue`;
+  }
+  if (diffDays === 0) {
+    if (parsed.getTime() < now.getTime()) {
+      return isDeadline ? 'Past deadline (earlier today)' : 'Overdue (earlier today)';
+    }
+    return isDeadline ? 'Deadline today' : 'Due today';
+  }
+  return isDeadline
+    ? `${diffDays} ${diffDays === 1 ? 'day' : 'days'} before deadline`
+    : `${diffDays} ${diffDays === 1 ? 'day' : 'days'} before due`;
+}
+
+/**
+ * Splits a stored date or datetime string into { date: 'YYYY-MM-DD', time: 'HH:MM:SS' | '' }.
+ */
+export function splitDateTimeParts(raw) {
+  if (!raw || typeof raw !== 'string') return { date: '', time: '' };
+  const trimmed = raw.trim();
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::(\d{2}))?)?/.exec(trimmed);
+  if (!m) return { date: '', time: '' };
+  const date = m[1];
+  const time = m[2] ? `${m[2]}:${m[3] || '00'}` : '';
+  return { date, time };
+}
+
+/**
+ * Formats a date/datetime for UI rendering as "YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS" (without 'T').
+ */
+export function formatDisplayDateTime(dateStr, datetimeStr = null, timezoneStr = null) {
+  const source = datetimeStr || dateStr;
+  if (!source || typeof source !== 'string') return '';
+  const { date, time } = splitDateTimeParts(source);
+  if (!date) return source.replace('T', ' ');
+  if (!time) return date;
+  return timezoneStr ? `${date} ${time} (${timezoneStr})` : `${date} ${time}`;
 }
 
 export function GripIcon({ size = 14, color = 'var(--text-muted)' }) {

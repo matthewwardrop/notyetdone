@@ -10,6 +10,9 @@ import {
   BackCaretIcon,
   EyeIcon,
   getProjectColor,
+  getDateUrgencyColor,
+  getDateUrgencyTooltip,
+  splitDateTimeParts,
 } from '../icons';
 import { MarkdownRenderer } from '../Markdown';
 import { IsoDateInput } from './IsoDateInput';
@@ -43,13 +46,12 @@ export function TaskDetailPanel({
   handleDeleteTask,
   handleInstallClick,
   handleInviteMember,
-  handleQuickUpdateTask,
+  handleUpdateTask,
   handleRemoveMember,
   handleSaveCustomRecurrence,
   handleSaveDescription,
   handleToggleComplete,
   handleToggleTaskLabel,
-  handleUpdateDeadline,
   handleUpdateMemberRole,
   handleUpdateProject,
   installPrompt,
@@ -471,33 +473,74 @@ export function TaskDetailPanel({
             </div>
 
             {/* Due Date */}
-            <div className="detail-prop-row">
-              <div className="detail-prop-label">
-                <TodayCalendarIcon size={14} />
-                <span>Due date</span>
-              </div>
-              <div className="detail-prop-control">
-                <IsoDateInput
-                  className="chip-date-input"
-                  disabled={!canEditWorkspace}
-                  value={editingTask.dueDate || ''}
-                  onChange={(val) => {
-                    handleQuickUpdateTask(editingTask.id, { dueDate: val });
-                  }}
-                />
-                {canEditWorkspace && editingTask.dueDate && (
-                  <button
-                    className="chip-clear-btn"
-                    title="Clear due date"
-                    onClick={() => {
-                      handleQuickUpdateTask(editingTask.id, { dueDate: '' });
-                    }}
-                  >
-                    ×
-                  </button>
-                )}
-              </div>
-            </div>
+            {(() => {
+              const dueParts = splitDateTimeParts(editingTask.due?.datetime || editingTask.dueDate);
+              const dueDisplayValue = dueParts.time
+                ? `${dueParts.date} ${dueParts.time}`
+                : dueParts.date;
+              const dueTz = editingTask.due?.timezone || '';
+              const dueTooltip = getDateUrgencyTooltip(
+                editingTask.due?.datetime || editingTask.dueDate,
+                'due'
+              );
+              return (
+                <div className="detail-prop-row" style={{ alignItems: 'flex-start' }} title={dueTooltip || undefined}>
+                  <div className="detail-prop-label" style={{ paddingTop: 4 }}>
+                    <TodayCalendarIcon
+                      size={14}
+                      color={getDateUrgencyColor(editingTask.due?.datetime || editingTask.dueDate, '#058527')}
+                    />
+                    <span>Due date</span>
+                  </div>
+                  <div className="detail-prop-control detail-datetime-row" style={{ alignItems: 'flex-start' }}>
+                    <IsoDateInput
+                      className="chip-date-input"
+                      enableTime
+                      disabled={!canEditWorkspace}
+                      value={dueDisplayValue}
+                      timezone={dueTz}
+                      onChange={(val, meta) => {
+                        if (!val) {
+                          handleUpdateTask(editingTask.id, {
+                            dueDate: '',
+                            ...(editingTask.due?.datetime ? { dueDatetime: '' } : {}),
+                            ...(editingTask.due?.timezone ? { dueTimezone: '' } : {}),
+                          });
+                        } else {
+                          const nextUpdates = { dueDate: meta.date };
+                          if (meta.time) {
+                            nextUpdates.dueDatetime = `${meta.date}T${meta.time}`;
+                            if (meta.timezone || editingTask.due?.timezone) {
+                              nextUpdates.dueTimezone = meta.timezone || '';
+                            }
+                          } else {
+                            if (editingTask.due?.datetime) nextUpdates.dueDatetime = '';
+                            if (editingTask.due?.timezone) nextUpdates.dueTimezone = '';
+                          }
+                          handleUpdateTask(editingTask.id, nextUpdates);
+                        }
+                      }}
+                    />
+                    {canEditWorkspace && dueParts.date && (
+                      <button
+                        className="chip-clear-btn"
+                        style={{ marginTop: 4 }}
+                        title="Clear due date"
+                        onClick={() => {
+                          handleUpdateTask(editingTask.id, {
+                            dueDate: '',
+                            ...(editingTask.due?.datetime ? { dueDatetime: '' } : {}),
+                            ...(editingTask.due?.timezone ? { dueTimezone: '' } : {}),
+                          });
+                        }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Recurrence Summary & Modal Trigger */}
             <div className="detail-prop-row">
@@ -537,31 +580,59 @@ export function TaskDetailPanel({
             </div>
 
             {/* Deadline Selector */}
-            <div className="detail-prop-row">
-              <div className="detail-prop-label">
-                <DeadlineIcon size={14} color="#d1453b" />
-                <span>Deadline</span>
-              </div>
-              <div className="detail-prop-control">
-                <IsoDateInput
-                  className="chip-date-input"
-                  disabled={!canEditWorkspace}
-                  value={editingTask.deadline || ''}
-                  onChange={(val) => {
-                    handleUpdateDeadline(editingTask.id, val);
-                  }}
-                />
-                {canEditWorkspace && editingTask.deadline && (
-                  <button
-                    className="chip-clear-btn"
-                    title="Clear deadline"
-                    onClick={() => handleUpdateDeadline(editingTask.id, '')}
-                  >
-                    ×
-                  </button>
-                )}
-              </div>
-            </div>
+            {(() => {
+              const dlParts = splitDateTimeParts(editingTask.deadline);
+              const dlDisplayValue = dlParts.time
+                ? `${dlParts.date} ${dlParts.time}`
+                : dlParts.date;
+              const dlIsUtc = typeof editingTask.deadline === 'string' && editingTask.deadline.trim().endsWith('Z');
+              const dlTooltip = getDateUrgencyTooltip(editingTask.deadline, 'deadline');
+              return (
+                <div className="detail-prop-row" style={{ alignItems: 'flex-start' }} title={dlTooltip || undefined}>
+                  <div className="detail-prop-label" style={{ paddingTop: 4 }}>
+                    <DeadlineIcon
+                      size={14}
+                      color={getDateUrgencyColor(editingTask.deadline, 'var(--text-muted)')}
+                    />
+                    <span>Deadline</span>
+                  </div>
+                  <div className="detail-prop-control detail-datetime-row" style={{ alignItems: 'flex-start' }}>
+                    <IsoDateInput
+                      className="chip-date-input"
+                      enableTime
+                      timezones={['UTC']}
+                      disabled={!canEditWorkspace}
+                      value={dlDisplayValue}
+                      timezone={dlIsUtc ? 'UTC' : ''}
+                      onChange={(val, meta) => {
+                        if (!val) {
+                          handleUpdateTask(editingTask.id, { deadline: '' });
+                        } else if (meta.time) {
+                          handleUpdateTask(editingTask.id, {
+                            deadline:
+                              meta.timezone === 'UTC'
+                                ? `${meta.date}T${meta.time}Z`
+                                : `${meta.date} ${meta.time}`,
+                          });
+                        } else {
+                          handleUpdateTask(editingTask.id, { deadline: meta.date });
+                        }
+                      }}
+                    />
+                    {canEditWorkspace && dlParts.date && (
+                      <button
+                        className="chip-clear-btn"
+                        style={{ marginTop: 4 }}
+                        title="Clear deadline"
+                        onClick={() => handleUpdateTask(editingTask.id, { deadline: '' })}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Labels */}
             <div className="detail-prop-row" style={{ alignItems: 'flex-start' }}>

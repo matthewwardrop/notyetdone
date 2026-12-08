@@ -15,6 +15,9 @@ import {
   LoungeIcon,
   CalendarMonthIcon,
   getProjectColor,
+  getDateUrgencyColor,
+  formatDisplayDateTime,
+  splitDateTimeParts,
   PRIORITY_META,
 } from '../icons';
 import { IsoDateInput } from './IsoDateInput';
@@ -24,7 +27,7 @@ export function TaskContextMenu({
   menu,
   onClose,
   onEdit,
-  onQuickUpdate,
+  onUpdateTask,
   onMoveToProject,
   onDuplicate,
   onDelete,
@@ -35,11 +38,25 @@ export function TaskContextMenu({
   const [showMoveSubmenu, setShowMoveSubmenu] = useState(false);
   const [showDeadlineSubmenu, setShowDeadlineSubmenu] = useState(false);
   const [showScheduleSubmenu, setShowScheduleSubmenu] = useState(false);
-  const [customDate, setCustomDate] = useState(menu.task?.dueDate || '');
-  const [customDeadline, setCustomDeadline] = useState(menu.task?.deadline || '');
-  const [coords, setCoords] = useState({ x: menu.x, y: menu.y });
-
   const task = menu.task;
+  const initialDueParts = splitDateTimeParts(task?.due?.datetime || task?.dueDate);
+  const [customDate, setCustomDate] = useState(
+    initialDueParts.time
+      ? `${initialDueParts.date} ${initialDueParts.time}`
+      : initialDueParts.date
+  );
+  const [customDateTz, setCustomDateTz] = useState(task?.due?.timezone || '');
+
+  const initialDlParts = splitDateTimeParts(task?.deadline);
+  const [customDeadline, setCustomDeadline] = useState(
+    initialDlParts.time
+      ? `${initialDlParts.date} ${initialDlParts.time}`
+      : initialDlParts.date
+  );
+  const [customDeadlineTz, setCustomDeadlineTz] = useState(
+    typeof task?.deadline === 'string' && task.deadline.trim().endsWith('Z') ? 'UTC' : ''
+  );
+  const [coords, setCoords] = useState({ x: menu.x, y: menu.y });
 
   // Viewport containment
   useEffect(() => {
@@ -59,6 +76,7 @@ export function TaskContextMenu({
   // Click outside & Escape key listeners
   useEffect(() => {
     const handleDown = (e) => {
+      if (e.target.closest?.('.iso-picker-popup')) return;
       if (menuRef.current && !menuRef.current.contains(e.target)) {
         onClose();
       }
@@ -138,7 +156,7 @@ export function TaskContextMenu({
                 className={`context-priority-btn ${isSelected ? 'active' : ''}`}
                 title={meta.label}
                 onClick={() => {
-                  onQuickUpdate(task.id, { priority: p });
+                  onUpdateTask(task.id, { priority: p });
                   onClose();
                 }}
               >
@@ -157,7 +175,7 @@ export function TaskContextMenu({
             className={`context-schedule-btn ${task.dueDate === todayIso ? 'active' : ''}`}
             title={`Today (${todayIso})`}
             onClick={() => {
-              onQuickUpdate(task.id, { dueDate: task.dueDate === todayIso ? '' : todayIso });
+              onUpdateTask(task.id, { dueDate: task.dueDate === todayIso ? '' : todayIso });
               onClose();
             }}
           >
@@ -168,7 +186,7 @@ export function TaskContextMenu({
             className={`context-schedule-btn ${task.dueDate === tomorrowIso ? 'active' : ''}`}
             title={`Tomorrow (${tomorrowIso})`}
             onClick={() => {
-              onQuickUpdate(task.id, { dueDate: task.dueDate === tomorrowIso ? '' : tomorrowIso });
+              onUpdateTask(task.id, { dueDate: task.dueDate === tomorrowIso ? '' : tomorrowIso });
               onClose();
             }}
           >
@@ -179,7 +197,7 @@ export function TaskContextMenu({
             className={`context-schedule-btn ${task.dueDate === weekendIso ? 'active' : ''}`}
             title={`This Weekend (${weekendIso})`}
             onClick={() => {
-              onQuickUpdate(task.id, { dueDate: task.dueDate === weekendIso ? '' : weekendIso });
+              onUpdateTask(task.id, { dueDate: task.dueDate === weekendIso ? '' : weekendIso });
               onClose();
             }}
           >
@@ -190,7 +208,7 @@ export function TaskContextMenu({
             className={`context-schedule-btn ${task.dueDate === nextWeekIso ? 'active' : ''}`}
             title={`Next Week (${nextWeekIso})`}
             onClick={() => {
-              onQuickUpdate(task.id, { dueDate: task.dueDate === nextWeekIso ? '' : nextWeekIso });
+              onUpdateTask(task.id, { dueDate: task.dueDate === nextWeekIso ? '' : nextWeekIso });
               onClose();
             }}
           >
@@ -220,7 +238,7 @@ export function TaskContextMenu({
               className="context-schedule-btn"
               title="No date (clear schedule)"
               onClick={() => {
-                onQuickUpdate(task.id, { dueDate: '' });
+                onUpdateTask(task.id, { dueDate: '' });
                 onClose();
               }}
             >
@@ -235,11 +253,27 @@ export function TaskContextMenu({
             <div className="context-date-picker-wrap">
               <IsoDateInput
                 autoFocus
+                enableTime
                 value={customDate}
-                onChange={(val) => setCustomDate(val)}
-                onApply={(val) => {
+                timezone={customDateTz}
+                onChange={(val, meta) => {
+                  setCustomDate(val);
+                  setCustomDateTz(meta?.timezone || '');
+                }}
+                onApply={(val, meta) => {
                   if (val) {
-                    onQuickUpdate(task.id, { dueDate: val });
+                    const parts = meta || splitDateTimeParts(val);
+                    const nextUpdates = { dueDate: parts.date };
+                    if (parts.time) {
+                      nextUpdates.dueDatetime = `${parts.date}T${parts.time}`;
+                      if (parts.timezone || task.due?.timezone) {
+                        nextUpdates.dueTimezone = parts.timezone || '';
+                      }
+                    } else {
+                      if (task.due?.datetime) nextUpdates.dueDatetime = '';
+                      if (task.due?.timezone) nextUpdates.dueTimezone = '';
+                    }
+                    onUpdateTask(task.id, nextUpdates);
                     onClose();
                   }
                 }}
@@ -248,10 +282,21 @@ export function TaskContextMenu({
                 type="button"
                 className="context-date-apply-btn"
                 title="Apply date (Enter)"
-                disabled={!customDate || !/^\d{4}-\d{2}-\d{2}$/.test(customDate)}
+                disabled={!splitDateTimeParts(customDate).date}
                 onClick={() => {
-                  if (customDate && /^\d{4}-\d{2}-\d{2}$/.test(customDate)) {
-                    onQuickUpdate(task.id, { dueDate: customDate });
+                  const parts = splitDateTimeParts(customDate);
+                  if (parts.date) {
+                    const nextUpdates = { dueDate: parts.date };
+                    if (parts.time) {
+                      nextUpdates.dueDatetime = `${parts.date}T${parts.time}`;
+                      if (customDateTz || task.due?.timezone) {
+                        nextUpdates.dueTimezone = customDateTz || '';
+                      }
+                    } else {
+                      if (task.due?.datetime) nextUpdates.dueDatetime = '';
+                      if (task.due?.timezone) nextUpdates.dueTimezone = '';
+                    }
+                    onUpdateTask(task.id, nextUpdates);
                     onClose();
                   }
                 }}
@@ -321,8 +366,8 @@ export function TaskContextMenu({
           className="context-menu-item"
           onClick={() => setShowDeadlineSubmenu((prev) => !prev)}
         >
-          <DeadlineIcon size={15} color="#d1453b" />
-          <span>Deadline{task.deadline ? ` (${task.deadline})` : '...'}</span>
+          <DeadlineIcon size={15} color={getDateUrgencyColor(task.deadline, '#d1453b')} />
+          <span>Deadline{task.deadline ? ` (${formatDisplayDateTime(task.deadline)})` : '...'}</span>
           <ChevronIcon size={12} expanded={showDeadlineSubmenu} style={{ marginLeft: 'auto' }} />
         </button>
 
@@ -331,10 +376,26 @@ export function TaskContextMenu({
             <div className="context-date-picker-wrap">
               <IsoDateInput
                 autoFocus
+                enableTime
+                timezones={['UTC']}
                 value={customDeadline}
-                onChange={(val) => setCustomDeadline(val)}
-                onApply={(val) => {
-                  onQuickUpdate(task.id, { deadline: val || '' });
+                timezone={customDeadlineTz}
+                onChange={(val, meta) => {
+                  setCustomDeadline(val);
+                  setCustomDeadlineTz(meta?.timezone || '');
+                }}
+                onApply={(val, meta) => {
+                  if (!val) {
+                    onUpdateTask(task.id, { deadline: '' });
+                  } else {
+                    const parts = meta || splitDateTimeParts(val);
+                    const formatted = parts.time
+                      ? parts.timezone === 'UTC'
+                        ? `${parts.date}T${parts.time}Z`
+                        : `${parts.date} ${parts.time}`
+                      : parts.date;
+                    onUpdateTask(task.id, { deadline: formatted });
+                  }
                   onClose();
                 }}
               />
@@ -342,11 +403,22 @@ export function TaskContextMenu({
                 type="button"
                 className="context-date-apply-btn"
                 title="Apply deadline (Enter)"
-                disabled={Boolean(customDeadline && !/^\d{4}-\d{2}-\d{2}$/.test(customDeadline))}
+                disabled={Boolean(customDeadline && !splitDateTimeParts(customDeadline).date)}
                 onClick={() => {
-                  if (!customDeadline || /^\d{4}-\d{2}-\d{2}$/.test(customDeadline)) {
-                    onQuickUpdate(task.id, { deadline: customDeadline || '' });
+                  if (!customDeadline) {
+                    onUpdateTask(task.id, { deadline: '' });
                     onClose();
+                  } else {
+                    const parts = splitDateTimeParts(customDeadline);
+                    if (parts.date) {
+                      const formatted = parts.time
+                        ? customDeadlineTz === 'UTC'
+                          ? `${parts.date}T${parts.time}Z`
+                          : `${parts.date} ${parts.time}`
+                        : parts.date;
+                      onUpdateTask(task.id, { deadline: formatted });
+                      onClose();
+                    }
                   }
                 }}
               >
@@ -363,7 +435,7 @@ export function TaskContextMenu({
                   }}
                   title="Clear deadline"
                   onClick={() => {
-                    onQuickUpdate(task.id, { deadline: '' });
+                    onUpdateTask(task.id, { deadline: '' });
                     onClose();
                   }}
                 >

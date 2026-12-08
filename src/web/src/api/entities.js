@@ -118,6 +118,8 @@ export function attachMethods(TaskDbApiClient) {
     if (input.clearParent !== undefined) gqlInput.clearParent = Boolean(input.clearParent);
     if (input.sortKey !== undefined) gqlInput.sortKey = input.sortKey;
     if (input.dueDate !== undefined) gqlInput.dueDate = input.dueDate;
+    if (input.dueDatetime !== undefined) gqlInput.dueDatetime = input.dueDatetime;
+    if (input.dueTimezone !== undefined) gqlInput.dueTimezone = input.dueTimezone;
     if (input.dueString !== undefined) gqlInput.dueString = input.dueString;
     if (input.isRecurring !== undefined) gqlInput.isRecurring = input.isRecurring;
     if (input.deadline !== undefined) gqlInput.deadline = input.deadline;

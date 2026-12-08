@@ -504,6 +504,8 @@ pub struct GqlUpdateTaskInput {
     pub remove_assignees: Vec<String>,
     pub sort_key: Option<String>,
     pub due_date: Option<String>,
+    pub due_datetime: Option<String>,
+    pub due_timezone: Option<String>,
     pub due_string: Option<String>,
     pub is_recurring: Option<bool>,
     pub deadline: Option<String>,
@@ -773,10 +775,12 @@ impl GqlWorkspaceMutation {
         let due_view = if let Some(due_d) = &input.due_date {
             if due_d.trim().is_empty() {
                 None
-            } else if input.due_string.is_some() || input.is_recurring.is_some() {
+            } else {
                 let existing_task = loaders.tasks.load_one(task_uuid).await.ok().flatten();
                 let base_due = existing_task.and_then(|t| t.due);
-                let is_recurring = input.is_recurring.unwrap_or(true);
+                let is_recurring = input
+                    .is_recurring
+                    .unwrap_or_else(|| base_due.as_ref().map(|d| d.is_recurring).unwrap_or(false));
                 let string = if is_recurring {
                     input
                         .due_string
@@ -786,34 +790,35 @@ impl GqlWorkspaceMutation {
                 } else {
                     None
                 };
-                Some(TaskDueView {
-                    date: due_d.clone(),
-                    datetime: None,
-                    timezone: None,
-                    string,
-                    lang: Some("en".into()),
-                    is_recurring,
-                })
-            } else {
-                let existing_task = loaders.tasks.load_one(task_uuid).await.ok().flatten();
-                let base_due = existing_task.and_then(|t| t.due);
-                let (string, is_recurring) = match &base_due {
-                    Some(d) => (d.string.clone(), d.is_recurring),
-                    None => (None, false),
+                let datetime = match &input.due_datetime {
+                    Some(dt) if dt.trim().is_empty() => None,
+                    Some(dt) => Some(dt.trim().to_string()),
+                    None => base_due.as_ref().and_then(|d| d.datetime.clone()),
+                };
+                let timezone = match &input.due_timezone {
+                    Some(tz) if tz.trim().is_empty() => None,
+                    Some(tz) => Some(tz.trim().to_string()),
+                    None => base_due.as_ref().and_then(|d| d.timezone.clone()),
                 };
                 Some(TaskDueView {
                     date: due_d.clone(),
-                    datetime: None,
-                    timezone: None,
+                    datetime,
+                    timezone,
                     string,
                     lang: Some("en".into()),
                     is_recurring,
                 })
             }
-        } else if input.due_string.is_some() || input.is_recurring.is_some() {
+        } else if input.due_string.is_some()
+            || input.is_recurring.is_some()
+            || input.due_datetime.is_some()
+            || input.due_timezone.is_some()
+        {
             let existing_task = loaders.tasks.load_one(task_uuid).await.ok().flatten();
             let base_due = existing_task.and_then(|t| t.due);
-            let is_recurring = input.is_recurring.unwrap_or(true);
+            let is_recurring = input
+                .is_recurring
+                .unwrap_or_else(|| base_due.as_ref().map(|d| d.is_recurring).unwrap_or(false));
             let string = if is_recurring {
                 input
                     .due_string
@@ -827,10 +832,20 @@ impl GqlWorkspaceMutation {
                 .as_ref()
                 .map(|d| d.date.clone())
                 .unwrap_or_else(|| Utc::now().format("%Y-%m-%d").to_string());
+            let datetime = match &input.due_datetime {
+                Some(dt) if dt.trim().is_empty() => None,
+                Some(dt) => Some(dt.trim().to_string()),
+                None => base_due.as_ref().and_then(|d| d.datetime.clone()),
+            };
+            let timezone = match &input.due_timezone {
+                Some(tz) if tz.trim().is_empty() => None,
+                Some(tz) => Some(tz.trim().to_string()),
+                None => base_due.as_ref().and_then(|d| d.timezone.clone()),
+            };
             Some(TaskDueView {
                 date,
-                datetime: None,
-                timezone: None,
+                datetime,
+                timezone,
                 string,
                 lang: Some("en".into()),
                 is_recurring,
