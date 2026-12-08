@@ -54,5 +54,5 @@ EXPOSE 4000
 HEALTHCHECK --interval=5s --timeout=5s --retries=5 --start-period=5s \
     CMD curl -f http://localhost:4000/health || exit 1
 
-ENTRYPOINT ["/usr/local/bin/nyd"]
+ENTRYPOINT ["/usr/local/bin/nyd-server"]
 CMD ["serve"]
