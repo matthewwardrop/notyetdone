@@ -39,22 +39,50 @@ export function TaskContextMenu({
   const [showDeadlineSubmenu, setShowDeadlineSubmenu] = useState(false);
   const [showScheduleSubmenu, setShowScheduleSubmenu] = useState(false);
   const task = menu.task;
-  const initialDueParts = splitDateTimeParts(task?.due?.datetime || task?.dueDate);
+  const targetTasks = menu.tasks?.length ? menu.tasks : [task];
+  const targetIds = targetTasks.map((t) => t.id);
+  const isMulti = targetTasks.length > 1;
+
+  const firstPrio = targetTasks[0]?.priority || 4;
+  const sharedPriority = targetTasks.every((t) => (t.priority || 4) === firstPrio)
+    ? firstPrio
+    : null;
+
+  const firstDueDate = targetTasks[0]?.dueDate || '';
+  const sharedDueDate = targetTasks.every((t) => (t.dueDate || '') === firstDueDate)
+    ? firstDueDate
+    : null;
+  const hasAnyDue = targetTasks.some((t) => Boolean(t.dueDate));
+
+  const firstDueStr = targetTasks[0]?.due?.datetime || targetTasks[0]?.dueDate || '';
+  const sharedDueStr = targetTasks.every((t) => (t.due?.datetime || t.dueDate || '') === firstDueStr)
+    ? firstDueStr
+    : '';
+  const firstDueTz = targetTasks[0]?.due?.timezone || '';
+  const sharedDueTz = targetTasks.every((t) => (t.due?.timezone || '') === firstDueTz)
+    ? firstDueTz
+    : '';
+
+  const firstDl = targetTasks[0]?.deadline || '';
+  const sharedDeadline = targetTasks.every((t) => (t.deadline || '') === firstDl) ? firstDl : '';
+  const hasAnyDeadline = targetTasks.some((t) => Boolean(t.deadline));
+
+  const initialDueParts = splitDateTimeParts(sharedDueStr);
   const [customDate, setCustomDate] = useState(
     initialDueParts.time
       ? `${initialDueParts.date} ${initialDueParts.time}`
       : initialDueParts.date
   );
-  const [customDateTz, setCustomDateTz] = useState(task?.due?.timezone || '');
+  const [customDateTz, setCustomDateTz] = useState(sharedDueTz);
 
-  const initialDlParts = splitDateTimeParts(task?.deadline);
+  const initialDlParts = splitDateTimeParts(sharedDeadline);
   const [customDeadline, setCustomDeadline] = useState(
     initialDlParts.time
       ? `${initialDlParts.date} ${initialDlParts.time}`
       : initialDlParts.date
   );
   const [customDeadlineTz, setCustomDeadlineTz] = useState(
-    typeof task?.deadline === 'string' && task.deadline.trim().endsWith('Z') ? 'UTC' : ''
+    typeof sharedDeadline === 'string' && sharedDeadline.trim().endsWith('Z') ? 'UTC' : ''
   );
   const [coords, setCoords] = useState({ x: menu.x, y: menu.y });
 
@@ -130,17 +158,23 @@ export function TaskContextMenu({
         style={{ left: `${coords.x}px`, top: `${coords.y}px` }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Edit Action */}
-        <button
-          className="context-menu-item"
-          onClick={() => {
-            onEdit(task.id);
-            onClose();
-          }}
-        >
-          <EditIcon size={15} />
-          <span>Edit task</span>
-        </button>
+        {/* Edit Action / Multi-select header */}
+        {isMulti ? (
+          <div className="context-menu-section-title" style={{ paddingTop: 6, paddingBottom: 4 }}>
+            {targetTasks.length} tasks selected
+          </div>
+        ) : (
+          <button
+            className="context-menu-item"
+            onClick={() => {
+              onEdit(task.id);
+              onClose();
+            }}
+          >
+            <EditIcon size={15} />
+            <span>Edit task</span>
+          </button>
+        )}
 
         <div className="context-menu-divider" />
 
@@ -149,14 +183,14 @@ export function TaskContextMenu({
         <div className="context-menu-priority-row">
           {[1, 2, 3, 4].map((p) => {
             const meta = PRIORITY_META[p];
-            const isSelected = (task.priority || 4) === p;
+            const isSelected = sharedPriority === p;
             return (
               <button
                 key={p}
                 className={`context-priority-btn ${isSelected ? 'active' : ''}`}
                 title={meta.label}
                 onClick={() => {
-                  onUpdateTask(task.id, { priority: p });
+                  onUpdateTask(targetIds, { priority: p });
                   onClose();
                 }}
               >
@@ -172,10 +206,10 @@ export function TaskContextMenu({
         <div className="context-menu-section-title">Schedule</div>
         <div className="context-menu-schedule-row">
           <button
-            className={`context-schedule-btn ${task.dueDate === todayIso ? 'active' : ''}`}
+            className={`context-schedule-btn ${sharedDueDate === todayIso ? 'active' : ''}`}
             title={`Today (${todayIso})`}
             onClick={() => {
-              onUpdateTask(task.id, { dueDate: task.dueDate === todayIso ? '' : todayIso });
+              onUpdateTask(targetIds, { dueDate: sharedDueDate === todayIso ? '' : todayIso });
               onClose();
             }}
           >
@@ -183,10 +217,12 @@ export function TaskContextMenu({
           </button>
 
           <button
-            className={`context-schedule-btn ${task.dueDate === tomorrowIso ? 'active' : ''}`}
+            className={`context-schedule-btn ${sharedDueDate === tomorrowIso ? 'active' : ''}`}
             title={`Tomorrow (${tomorrowIso})`}
             onClick={() => {
-              onUpdateTask(task.id, { dueDate: task.dueDate === tomorrowIso ? '' : tomorrowIso });
+              onUpdateTask(targetIds, {
+                dueDate: sharedDueDate === tomorrowIso ? '' : tomorrowIso,
+              });
               onClose();
             }}
           >
@@ -194,10 +230,12 @@ export function TaskContextMenu({
           </button>
 
           <button
-            className={`context-schedule-btn ${task.dueDate === weekendIso ? 'active' : ''}`}
+            className={`context-schedule-btn ${sharedDueDate === weekendIso ? 'active' : ''}`}
             title={`This Weekend (${weekendIso})`}
             onClick={() => {
-              onUpdateTask(task.id, { dueDate: task.dueDate === weekendIso ? '' : weekendIso });
+              onUpdateTask(targetIds, {
+                dueDate: sharedDueDate === weekendIso ? '' : weekendIso,
+              });
               onClose();
             }}
           >
@@ -205,10 +243,12 @@ export function TaskContextMenu({
           </button>
 
           <button
-            className={`context-schedule-btn ${task.dueDate === nextWeekIso ? 'active' : ''}`}
+            className={`context-schedule-btn ${sharedDueDate === nextWeekIso ? 'active' : ''}`}
             title={`Next Week (${nextWeekIso})`}
             onClick={() => {
-              onUpdateTask(task.id, { dueDate: task.dueDate === nextWeekIso ? '' : nextWeekIso });
+              onUpdateTask(targetIds, {
+                dueDate: sharedDueDate === nextWeekIso ? '' : nextWeekIso,
+              });
               onClose();
             }}
           >
@@ -218,11 +258,11 @@ export function TaskContextMenu({
           <button
             className={`context-schedule-btn ${
               showScheduleSubmenu ||
-              (task.dueDate &&
-                task.dueDate !== todayIso &&
-                task.dueDate !== tomorrowIso &&
-                task.dueDate !== weekendIso &&
-                task.dueDate !== nextWeekIso)
+              (sharedDueDate &&
+                sharedDueDate !== todayIso &&
+                sharedDueDate !== tomorrowIso &&
+                sharedDueDate !== weekendIso &&
+                sharedDueDate !== nextWeekIso)
                 ? 'active'
                 : ''
             }`}
@@ -233,12 +273,12 @@ export function TaskContextMenu({
             <MoreHorizontalIcon size={16} color="var(--text-muted)" />
           </button>
 
-          {task.dueDate && (
+          {hasAnyDue && (
             <button
               className="context-schedule-btn"
               title="No date (clear schedule)"
               onClick={() => {
-                onUpdateTask(task.id, { dueDate: '' });
+                onUpdateTask(targetIds, { dueDate: '', dueDatetime: '', dueTimezone: '' });
                 onClose();
               }}
             >
@@ -266,14 +306,14 @@ export function TaskContextMenu({
                     const nextUpdates = { dueDate: parts.date };
                     if (parts.time) {
                       nextUpdates.dueDatetime = `${parts.date}T${parts.time}`;
-                      if (parts.timezone || task.due?.timezone) {
+                      if (parts.timezone || targetTasks.some((t) => t.due?.timezone)) {
                         nextUpdates.dueTimezone = parts.timezone || '';
                       }
                     } else {
-                      if (task.due?.datetime) nextUpdates.dueDatetime = '';
-                      if (task.due?.timezone) nextUpdates.dueTimezone = '';
+                      if (targetTasks.some((t) => t.due?.datetime)) nextUpdates.dueDatetime = '';
+                      if (targetTasks.some((t) => t.due?.timezone)) nextUpdates.dueTimezone = '';
                     }
-                    onUpdateTask(task.id, nextUpdates);
+                    onUpdateTask(targetIds, nextUpdates);
                     onClose();
                   }
                 }}
@@ -289,14 +329,14 @@ export function TaskContextMenu({
                     const nextUpdates = { dueDate: parts.date };
                     if (parts.time) {
                       nextUpdates.dueDatetime = `${parts.date}T${parts.time}`;
-                      if (customDateTz || task.due?.timezone) {
+                      if (customDateTz || targetTasks.some((t) => t.due?.timezone)) {
                         nextUpdates.dueTimezone = customDateTz || '';
                       }
                     } else {
-                      if (task.due?.datetime) nextUpdates.dueDatetime = '';
-                      if (task.due?.timezone) nextUpdates.dueTimezone = '';
+                      if (targetTasks.some((t) => t.due?.datetime)) nextUpdates.dueDatetime = '';
+                      if (targetTasks.some((t) => t.due?.timezone)) nextUpdates.dueTimezone = '';
                     }
-                    onUpdateTask(task.id, nextUpdates);
+                    onUpdateTask(targetIds, nextUpdates);
                     onClose();
                   }
                 }}
@@ -308,16 +348,18 @@ export function TaskContextMenu({
         )}
 
         {/* Recurrence / Repeat */}
-        <button
-          className="context-menu-item"
-          onClick={() => {
-            if (onCustomRecurrence) onCustomRecurrence(task);
-            onClose();
-          }}
-        >
-          <span style={{ fontSize: 13, marginRight: 6 }}>🔁</span>
-          <span>{task.due?.isRecurring ? `Repeat: ${task.due.string || 'Recurring'}` : 'Repeat...'}</span>
-        </button>
+        {!isMulti && (
+          <button
+            className="context-menu-item"
+            onClick={() => {
+              if (onCustomRecurrence) onCustomRecurrence(task);
+              onClose();
+            }}
+          >
+            <span style={{ fontSize: 13, marginRight: 6 }}>🔁</span>
+            <span>{task.due?.isRecurring ? `Repeat: ${task.due.string || 'Recurring'}` : 'Repeat...'}</span>
+          </button>
+        )}
 
         <div className="context-menu-divider" />
 
@@ -336,7 +378,7 @@ export function TaskContextMenu({
             <button
               className="context-menu-item"
               onClick={() => {
-                onMoveToProject(task.id, null);
+                onMoveToProject(targetIds, null);
                 onClose();
               }}
             >
@@ -348,7 +390,7 @@ export function TaskContextMenu({
                 key={proj.id}
                 className="context-menu-item"
                 onClick={() => {
-                  onMoveToProject(task.id, proj.id);
+                  onMoveToProject(targetIds, proj.id);
                   onClose();
                 }}
               >
@@ -366,8 +408,13 @@ export function TaskContextMenu({
           className="context-menu-item"
           onClick={() => setShowDeadlineSubmenu((prev) => !prev)}
         >
-          <DeadlineIcon size={15} color={getDateUrgencyColor(task.deadline, '#d1453b')} />
-          <span>Deadline{task.deadline ? ` (${formatDisplayDateTime(task.deadline)})` : '...'}</span>
+          <DeadlineIcon
+            size={15}
+            color={sharedDeadline ? getDateUrgencyColor(sharedDeadline, '#d1453b') : 'var(--text-muted)'}
+          />
+          <span>
+            Deadline{sharedDeadline ? ` (${formatDisplayDateTime(sharedDeadline)})` : '...'}
+          </span>
           <ChevronIcon size={12} expanded={showDeadlineSubmenu} style={{ marginLeft: 'auto' }} />
         </button>
 
@@ -386,7 +433,7 @@ export function TaskContextMenu({
                 }}
                 onApply={(val, meta) => {
                   if (!val) {
-                    onUpdateTask(task.id, { deadline: '' });
+                    onUpdateTask(targetIds, { deadline: '' });
                   } else {
                     const parts = meta || splitDateTimeParts(val);
                     const formatted = parts.time
@@ -394,7 +441,7 @@ export function TaskContextMenu({
                         ? `${parts.date}T${parts.time}Z`
                         : `${parts.date} ${parts.time}`
                       : parts.date;
-                    onUpdateTask(task.id, { deadline: formatted });
+                    onUpdateTask(targetIds, { deadline: formatted });
                   }
                   onClose();
                 }}
@@ -406,7 +453,7 @@ export function TaskContextMenu({
                 disabled={Boolean(customDeadline && !splitDateTimeParts(customDeadline).date)}
                 onClick={() => {
                   if (!customDeadline) {
-                    onUpdateTask(task.id, { deadline: '' });
+                    onUpdateTask(targetIds, { deadline: '' });
                     onClose();
                   } else {
                     const parts = splitDateTimeParts(customDeadline);
@@ -416,7 +463,7 @@ export function TaskContextMenu({
                           ? `${parts.date}T${parts.time}Z`
                           : `${parts.date} ${parts.time}`
                         : parts.date;
-                      onUpdateTask(task.id, { deadline: formatted });
+                      onUpdateTask(targetIds, { deadline: formatted });
                       onClose();
                     }
                   }
@@ -424,7 +471,7 @@ export function TaskContextMenu({
               >
                 ✓
               </button>
-              {task.deadline && (
+              {hasAnyDeadline && (
                 <button
                   type="button"
                   className="context-date-apply-btn"
@@ -435,7 +482,7 @@ export function TaskContextMenu({
                   }}
                   title="Clear deadline"
                   onClick={() => {
-                    onUpdateTask(task.id, { deadline: '' });
+                    onUpdateTask(targetIds, { deadline: '' });
                     onClose();
                   }}
                 >
@@ -450,12 +497,12 @@ export function TaskContextMenu({
         <button
           className="context-menu-item"
           onClick={() => {
-            onDuplicate(task);
+            onDuplicate(isMulti ? targetTasks : task);
             onClose();
           }}
         >
           <DuplicateIcon size={15} />
-          <span>Duplicate task</span>
+          <span>{isMulti ? `Duplicate ${targetTasks.length} tasks` : 'Duplicate task'}</span>
         </button>
 
         <div className="context-menu-divider" />
@@ -464,12 +511,12 @@ export function TaskContextMenu({
         <button
           className="context-menu-item danger"
           onClick={() => {
-            onDelete(task.id);
+            onDelete(targetIds);
             onClose();
           }}
         >
           <TrashIcon size={15} color="#d1453b" />
-          <span>Delete task</span>
+          <span>{isMulti ? `Delete ${targetTasks.length} tasks` : 'Delete task'}</span>
         </button>
       </div>
     </>

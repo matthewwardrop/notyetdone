@@ -674,8 +674,32 @@ html, body {
   background: var(--bg-hover);
 }
 
+.task-item.multi-selected {
+  background: color-mix(in srgb, var(--primary-color) 10%, transparent);
+}
+
 .task-item.selected {
   background: var(--bg-active);
+}
+
+.task-drag-count-badge {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--primary-color);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+  z-index: 2;
 }
 
 .task-checkbox-container {

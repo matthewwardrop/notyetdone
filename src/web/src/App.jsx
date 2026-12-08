@@ -219,6 +219,8 @@ export function App() {
   const [isCompletedSectionCollapsed, setIsCompletedSectionCollapsed] = useState(false);
 
   // Markdown & Drag-and-Drop state
+  const [selectedTaskIds, setSelectedTaskIds] = useState(() => new Set());
+  const lastSelectedTaskIdRef = useRef(null);
   const [isEditingDesc, setIsEditingDesc] = useState(false);
   const [draggedItem, setDraggedItem] = useState(null); // { type: 'task' | 'project', id, ... }
   const [dragOverTarget, setDragOverTarget] = useState(null); // { type, id, position: 'top' | 'bottom' | 'inside' }
@@ -814,6 +816,8 @@ export function App() {
 
   const handleNavigate = (viewId) => {
     setCurrentView(viewId);
+    setSelectedTaskIds(new Set());
+    lastSelectedTaskIdRef.current = null;
     if (viewId !== 'search' && searchQuery) {
       setSearchQuery('');
     }
@@ -1942,25 +1946,35 @@ export function App() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [canEditWorkspace]);
 
-  // Delete Task
-  const handleDeleteTask = async (taskId) => {
+  // Delete Task(s)
+  const handleDeleteTask = async (taskIdOrIds) => {
     if (!canEditWorkspace) return;
+    const ids = Array.isArray(taskIdOrIds) ? taskIdOrIds : [taskIdOrIds];
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
     try {
-      const taskToDelete = tasks.find((t) => t.id === taskId);
-      setTasks((prev) => prev.filter((t) => t.id !== taskId));
-      if (taskToDelete) {
+      const toDelete = tasks.filter((t) => idSet.has(t.id));
+      setTasks((prev) => prev.filter((t) => !idSet.has(t.id)));
+      if (toDelete.length > 0) {
         setDeletedTasks((prev) => [
-          { ...taskToDelete, deleted: true },
-          ...prev.filter((t) => t.id !== taskId),
+          ...toDelete.map((t) => ({ ...t, deleted: true })),
+          ...prev.filter((t) => !idSet.has(t.id)),
         ]);
       }
-      if (editingTaskId === taskId) {
+      setSelectedTaskIds((prev) => {
+        const next = new Set(prev);
+        ids.forEach((id) => next.delete(id));
+        return next;
+      });
+      if (editingTaskId && idSet.has(editingTaskId)) {
         handleCloseTaskDetail();
       }
       if (backendMode === 'uniffi') {
-        await fetch(`${bridgeUrl}/api/tasks/${taskId}`, { method: 'DELETE' });
+        await Promise.all(
+          ids.map((id) => fetch(`${bridgeUrl}/api/tasks/${id}`, { method: 'DELETE' }))
+        );
       } else {
-        await client.deleteTask(workspaceId, taskId);
+        await Promise.all(ids.map((id) => client.deleteTask(workspaceId, id)));
       }
     } catch (err) {
       setErrorMessage(err.message);
@@ -1989,43 +2003,53 @@ export function App() {
     }
   };
 
-  // Duplicate Task
-  const handleDuplicateTask = async (task) => {
+  // Duplicate Task(s)
+  const handleDuplicateTask = async (taskOrTasks) => {
     if (!canEditWorkspace) return;
+    const list = Array.isArray(taskOrTasks) ? taskOrTasks : [taskOrTasks];
+    if (list.length === 0) return;
     try {
-      let created = null;
-      if (backendMode === 'uniffi') {
-        const res = await fetch(`${bridgeUrl}/api/tasks`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: `${task.title} (copy)`,
-            description: task.description || '',
-            priority: task.priority || 4,
-            projectId: task.projectId || null,
-            dueDate: task.dueDate || null,
-            deadline: task.deadline || null,
-            labels: task.labels || [],
-          }),
-        });
-        if (res.ok) created = await res.json();
-      } else {
-        created = await client.createTask(workspaceId, {
-          title: `${task.title} (copy)`,
-          description: task.description || '',
-          priority: task.priority || 4,
-          projectId: task.projectId || null,
-          dueDate: task.dueDate || null,
-          deadline: task.deadline || null,
-          labels: task.labels || [],
-        });
-      }
-      if (created && created.id) {
-        setCreatedTaskIds((prev) => new Set([...prev, created.id]));
+      const createdIds = [];
+      await Promise.all(
+        list.map(async (task) => {
+          let created = null;
+          if (backendMode === 'uniffi') {
+            const res = await fetch(`${bridgeUrl}/api/tasks`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                title: `${task.title} (copy)`,
+                description: task.description || '',
+                priority: task.priority || 4,
+                projectId: task.projectId || null,
+                dueDate: task.dueDate || null,
+                deadline: task.deadline || null,
+                labels: task.labels || [],
+              }),
+            });
+            if (res.ok) created = await res.json();
+          } else {
+            created = await client.createTask(workspaceId, {
+              title: `${task.title} (copy)`,
+              description: task.description || '',
+              priority: task.priority || 4,
+              projectId: task.projectId || null,
+              dueDate: task.dueDate || null,
+              deadline: task.deadline || null,
+              labels: task.labels || [],
+            });
+          }
+          if (created && created.id) {
+            createdIds.push(created.id);
+          }
+        })
+      );
+      if (createdIds.length > 0) {
+        setCreatedTaskIds((prev) => new Set([...prev, ...createdIds]));
         setTimeout(() => {
           setCreatedTaskIds((prev) => {
             const next = new Set(prev);
-            next.delete(created.id);
+            createdIds.forEach((id) => next.delete(id));
             return next;
           });
         }, 1200);
@@ -2036,12 +2060,15 @@ export function App() {
     }
   };
 
-  // Update Task (priority, due date, deadline, etc.)
-  const handleUpdateTask = async (taskId, updates) => {
+  // Update Task(s) (priority, due date, deadline, etc.)
+  const handleUpdateTask = async (taskIdOrIds, updates) => {
     if (!canEditWorkspace) return;
+    const ids = Array.isArray(taskIdOrIds) ? taskIdOrIds : [taskIdOrIds];
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
     setTasks((prev) =>
       prev.map((t) => {
-        if (t.id !== taskId) return t;
+        if (!idSet.has(t.id)) return t;
         const next = { ...t, ...updates };
         if (updates.deadline !== undefined) {
           next.deadline = updates.deadline || null;
@@ -2102,28 +2129,38 @@ export function App() {
     );
     try {
       if (backendMode === 'uniffi') {
-        await fetch(`${bridgeUrl}/api/tasks/${taskId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updates),
-        });
+        await Promise.all(
+          ids.map((id) =>
+            fetch(`${bridgeUrl}/api/tasks/${id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(updates),
+            })
+          )
+        );
       } else {
-        const updated = await client.updateTask(workspaceId, taskId, updates);
-        if (updated) {
+        const updatedList = await Promise.all(
+          ids.map((id) => client.updateTask(workspaceId, id, updates))
+        );
+        const byId = new Map();
+        updatedList.forEach((u) => {
+          if (u && u.id) byId.set(u.id, u);
+        });
+        if (byId.size > 0) {
           setTasks((prev) =>
-            prev.map((t) =>
-              t.id === taskId
-                ? {
-                    ...t,
-                    dueDate: updated.dueDate,
-                    due: updated.due || null,
-                    deadline:
-                      updated.deadline !== undefined ? (updated.deadline?.date || null) : t.deadline,
-                    startDate: updated.startDate || t.startDate,
-                    updatedAt: updated.updatedAt || t.updatedAt,
-                  }
-                : t
-            )
+            prev.map((t) => {
+              const updated = byId.get(t.id);
+              if (!updated) return t;
+              return {
+                ...t,
+                dueDate: updated.dueDate,
+                due: updated.due || null,
+                deadline:
+                  updated.deadline !== undefined ? (updated.deadline?.date || null) : t.deadline,
+                startDate: updated.startDate || t.startDate,
+                updatedAt: updated.updatedAt || t.updatedAt,
+              };
+            })
           );
         }
       }
@@ -2667,14 +2704,19 @@ export function App() {
     return m;
   }, [allLabels]);
 
-  const handleToggleTaskLabel = async (taskId, labelName, willAdd) => {
+  const handleToggleTaskLabel = async (taskIdOrIds, labelName, willAdd) => {
     if (!canEditWorkspace) return;
-    const targetTask = tasks.find((t) => t.id === taskId);
+    const ids = Array.isArray(taskIdOrIds) ? taskIdOrIds : [taskIdOrIds];
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const targetTasks = tasks.filter((t) => idSet.has(t.id));
     const shouldAdd =
-      willAdd !== undefined ? willAdd : !targetTask?.labels?.includes(labelName);
+      willAdd !== undefined
+        ? willAdd
+        : !targetTasks.every((t) => (t.labels || []).includes(labelName));
     setTasks((prev) =>
       prev.map((t) => {
-        if (t.id !== taskId) return t;
+        if (!idSet.has(t.id)) return t;
         const current = t.labels || [];
         const updated = shouldAdd
           ? current.includes(labelName)
@@ -2686,17 +2728,25 @@ export function App() {
     );
     try {
       if (backendMode === 'uniffi') {
-        await fetch(`${bridgeUrl}/api/tasks/${taskId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(
-            shouldAdd ? { addLabels: [labelName] } : { removeLabels: [labelName] }
-          ),
-        });
+        await Promise.all(
+          ids.map((id) =>
+            fetch(`${bridgeUrl}/api/tasks/${id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(
+                shouldAdd ? { addLabels: [labelName] } : { removeLabels: [labelName] }
+              ),
+            })
+          )
+        );
       } else {
-        await client.updateTask(workspaceId, taskId, {
-          [shouldAdd ? 'addLabels' : 'removeLabels']: [labelName],
-        });
+        await Promise.all(
+          ids.map((id) =>
+            client.updateTask(workspaceId, id, {
+              [shouldAdd ? 'addLabels' : 'removeLabels']: [labelName],
+            })
+          )
+        );
       }
     } catch (err) {
       console.error('Failed to toggle task label:', err);
@@ -2936,8 +2986,11 @@ export function App() {
             e.preventDefault();
             e.stopPropagation();
             if (draggedItem?.type === 'task') {
-              // Task dropped onto project nav item -> Move task to project!
-              handleMoveTaskToProject(draggedItem.id, proj.id);
+              // Task(s) dropped onto project nav item -> Move task(s) to project!
+              handleMoveTaskToProject(
+                draggedItem.ids?.length ? draggedItem.ids : draggedItem.id,
+                proj.id
+              );
             } else if (draggedItem?.type === 'project' && draggedItem.id !== proj.id) {
               // Project dropped onto project -> Reorder or nest project!
               const rect = e.currentTarget.getBoundingClientRect();
@@ -3357,9 +3410,29 @@ export function App() {
     ];
   }, [filteredTasks, groupBy, sortBy, sortDirection, projects]);
 
+  const visibleOrderedTaskIds = useMemo(() => {
+    const ids = [];
+    taskGroups.forEach((g) => {
+      if (!collapsedGroups[g.key]) {
+        g.tasks.forEach((t) => ids.push(t.id));
+      }
+    });
+    return ids;
+  }, [taskGroups, collapsedGroups]);
+
   useEffect(() => {
     setIsEditingDesc(false);
   }, [editingTaskId]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && selectedTaskIds.size > 0 && !contextMenu) {
+        setSelectedTaskIds(new Set());
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedTaskIds.size, contextMenu]);
 
   const handleSaveDescription = async (taskId, desc) => {
     if (!canEditWorkspace) return;
@@ -3381,14 +3454,17 @@ export function App() {
     }
   };
 
-  const handleMoveTaskToProject = async (taskId, targetProjId) => {
+  const handleMoveTaskToProject = async (taskIdOrIds, targetProjId) => {
     if (!canEditWorkspace) return;
+    const ids = Array.isArray(taskIdOrIds) ? taskIdOrIds : [taskIdOrIds];
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
     const isInbox = !targetProjId || targetProjId === 'inbox';
     const cleanProjId = isInbox ? null : targetProjId;
     const p = !isInbox ? projects.find((x) => x.id === cleanProjId) : null;
     setTasks((prev) =>
       prev.map((t) =>
-        t.id === taskId
+        idSet.has(t.id)
           ? { ...t, projectId: cleanProjId, projectName: p?.name || null }
           : t
       )
@@ -3396,16 +3472,24 @@ export function App() {
 
     try {
       if (backendMode === 'uniffi') {
-        await fetch(`${bridgeUrl}/api/tasks/${taskId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ projectId: cleanProjId, clearProject: isInbox }),
-        });
+        await Promise.all(
+          ids.map((id) =>
+            fetch(`${bridgeUrl}/api/tasks/${id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ projectId: cleanProjId, clearProject: isInbox }),
+            })
+          )
+        );
       } else {
-        await client.updateTask(workspaceId, taskId, {
-          projectId: cleanProjId,
-          clearProject: isInbox,
-        });
+        await Promise.all(
+          ids.map((id) =>
+            client.updateTask(workspaceId, id, {
+              projectId: cleanProjId,
+              clearProject: isInbox,
+            })
+          )
+        );
       }
       loadData();
     } catch (err) {
@@ -3414,43 +3498,60 @@ export function App() {
     }
   };
 
-  const handleReorderTask = async (draggedTaskId, targetTaskId, position) => {
+  const handleReorderTask = async (draggedIdOrIds, targetTaskId, position) => {
     if (!canEditWorkspace) return;
-    if (draggedTaskId === targetTaskId) return;
+    const rawIds = Array.isArray(draggedIdOrIds) ? draggedIdOrIds : [draggedIdOrIds];
+    const draggedIds = rawIds.filter((id) => id !== targetTaskId);
+    if (draggedIds.length === 0) return;
+    const draggedSet = new Set(draggedIds);
 
     const list = [...filteredTasks];
-    const draggedIdx = list.findIndex((t) => t.id === draggedTaskId);
-    const targetIdx = list.findIndex((t) => t.id === targetTaskId);
-    if (draggedIdx === -1 || targetIdx === -1) return;
-
-    const [dragged] = list.splice(draggedIdx, 1);
-    let insertIdx = list.findIndex((t) => t.id === targetTaskId);
+    const draggedTasks = list.filter((t) => draggedSet.has(t.id));
+    if (draggedTasks.length === 0) return;
+    const remaining = list.filter((t) => !draggedSet.has(t.id));
+    let insertIdx = remaining.findIndex((t) => t.id === targetTaskId);
+    if (insertIdx === -1) return;
     if (position === 'bottom') {
       insertIdx += 1;
     }
-    list.splice(insertIdx, 0, dragged);
+    remaining.splice(insertIdx, 0, ...draggedTasks);
 
-    const prevTask = insertIdx > 0 ? list[insertIdx - 1] : null;
-    const nextTask = insertIdx < list.length - 1 ? list[insertIdx + 1] : null;
+    let prevKey = insertIdx > 0 ? remaining[insertIdx - 1]?.sortKey || null : null;
+    const nextKey =
+      insertIdx + draggedTasks.length < remaining.length
+        ? remaining[insertIdx + draggedTasks.length]?.sortKey || null
+        : null;
 
-    const newSortKey = fractionalIndexBetween(prevTask?.sortKey || null, nextTask?.sortKey || null);
+    const newKeys = new Map();
+    draggedTasks.forEach((dt) => {
+      const k = fractionalIndexBetween(prevKey, nextKey);
+      newKeys.set(dt.id, k);
+      prevKey = k;
+    });
 
     setTasks((prev) =>
-      prev.map((t) => (t.id === draggedTaskId ? { ...t, sortKey: newSortKey } : t))
+      prev.map((t) => (newKeys.has(t.id) ? { ...t, sortKey: newKeys.get(t.id) } : t))
     );
 
     try {
       if (backendMode === 'uniffi') {
-        await fetch(`${bridgeUrl}/api/tasks/${draggedTaskId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sortKey: newSortKey }),
-        });
+        await Promise.all(
+          draggedTasks.map((dt) =>
+            fetch(`${bridgeUrl}/api/tasks/${dt.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sortKey: newKeys.get(dt.id) }),
+            })
+          )
+        );
       } else {
-        await client.updateTask(workspaceId, draggedTaskId, {
-          sortKey: newSortKey,
-        });
+        await Promise.all(
+          draggedTasks.map((dt) =>
+            client.updateTask(workspaceId, dt.id, { sortKey: newKeys.get(dt.id) })
+          )
+        );
       }
+      loadData();
     } catch (err) {
       setErrorMessage(err.message);
       loadData();
@@ -3637,10 +3738,11 @@ export function App() {
   executeDropRef.current = (dragged, target) => {
     if (!canEditWorkspace) return;
     if (!dragged || !target) return;
+    const draggedTaskIds = dragged.ids?.length ? dragged.ids : dragged.id;
     if (dragged.type === 'task' && target.type === 'project-target') {
-      handleMoveTaskToProject(dragged.id, target.id);
+      handleMoveTaskToProject(draggedTaskIds, target.id);
     } else if (dragged.type === 'task' && target.type === 'task') {
-      handleReorderTask(dragged.id, target.id, target.position || 'bottom');
+      handleReorderTask(draggedTaskIds, target.id, target.position || 'bottom');
     } else if (dragged.type === 'project' && target.type === 'project') {
       handleReorderProject(dragged.id, target.id, target.position || 'inside');
     } else if (dragged.type === 'project' && target.type === 'project-subtree-end') {
@@ -3661,9 +3763,13 @@ export function App() {
     } else if (dragged.type === 'project' && target.type === 'task-reassign') {
       handleMoveTaskToProject(target.id, dragged.id);
     } else if (dragged.type === 'task' && target.type === 'label-target') {
-      handleToggleTaskLabel(dragged.id, target.id);
+      handleToggleTaskLabel(draggedTaskIds, target.id);
     } else if (dragged.type === 'label' && target.type === 'task-label') {
-      handleToggleTaskLabel(target.id, dragged.id);
+      const targetIds =
+        selectedTaskIds.has(target.id) && selectedTaskIds.size > 1
+          ? Array.from(selectedTaskIds)
+          : target.id;
+      handleToggleTaskLabel(targetIds, dragged.id);
     }
   };
 
@@ -3672,41 +3778,101 @@ export function App() {
     const isProjectAssignTarget =
       (dragOverTarget?.type === 'task-reassign' || dragOverTarget?.type === 'task-label') &&
       dragOverTarget?.id === task.id;
-    const isDragging = draggedItem?.type === 'task' && draggedItem?.id === task.id;
+    const isDragging =
+      draggedItem?.type === 'task' &&
+      (draggedItem.ids ? draggedItem.ids.includes(task.id) : draggedItem.id === task.id);
+    const isMultiSelected = selectedTaskIds.has(task.id);
 
     return (
       <div
         key={task.id}
         className={`task-item ${editingTaskId === task.id ? 'selected' : ''} ${
-          contextMenu?.task?.id === task.id ? 'has-menu-open' : ''
-        } ${isDragging ? 'is-dragging' : ''} ${
-          isDragOver && dragOverTarget.position === 'top' ? 'drop-indicator-top' : ''
-        } ${isDragOver && dragOverTarget.position === 'bottom' ? 'drop-indicator-bottom' : ''} ${
-          isProjectAssignTarget ? 'drop-target-task' : ''
-        } ${completingTaskIds.has(task.id) ? 'task-completing' : ''} ${
-          createdTaskIds.has(task.id) ? 'task-created' : ''
-        }`}
+          isMultiSelected ? 'multi-selected' : ''
+        } ${contextMenu?.task?.id === task.id ? 'has-menu-open' : ''} ${
+          isDragging ? 'is-dragging' : ''
+        } ${isDragOver && dragOverTarget.position === 'top' ? 'drop-indicator-top' : ''} ${
+          isDragOver && dragOverTarget.position === 'bottom' ? 'drop-indicator-bottom' : ''
+        } ${isProjectAssignTarget ? 'drop-target-task' : ''} ${
+          completingTaskIds.has(task.id) ? 'task-completing' : ''
+        } ${createdTaskIds.has(task.id) ? 'task-created' : ''}`}
         data-drag-task-id={task.id}
-        onClick={() => {
+        onClick={(e) => {
           if (touchJustDraggedRef.current) return;
+          const isCtrl = e.ctrlKey || e.metaKey;
+          if (e.shiftKey) {
+            e.preventDefault();
+            const anchorId = lastSelectedTaskIdRef.current || editingTaskId || task.id;
+            const aIdx = visibleOrderedTaskIds.indexOf(anchorId);
+            const bIdx = visibleOrderedTaskIds.indexOf(task.id);
+            const rangeIds =
+              aIdx !== -1 && bIdx !== -1
+                ? visibleOrderedTaskIds.slice(Math.min(aIdx, bIdx), Math.max(aIdx, bIdx) + 1)
+                : [task.id];
+            const next = isCtrl ? new Set([...selectedTaskIds, ...rangeIds]) : new Set(rangeIds);
+            setSelectedTaskIds(next);
+            if (!lastSelectedTaskIdRef.current) {
+              lastSelectedTaskIdRef.current = anchorId;
+            }
+            if (next.size > 1) {
+              beginClosingTaskPanel();
+              setEditingTaskId(null);
+            }
+            return;
+          }
+          if (isCtrl) {
+            e.preventDefault();
+            const next = new Set(selectedTaskIds);
+            if (next.has(task.id)) {
+              next.delete(task.id);
+            } else {
+              next.add(task.id);
+            }
+            setSelectedTaskIds(next);
+            lastSelectedTaskIdRef.current = task.id;
+            if (next.size > 1) {
+              beginClosingTaskPanel();
+              setEditingTaskId(null);
+            }
+            return;
+          }
+          setSelectedTaskIds(new Set([task.id]));
+          lastSelectedTaskIdRef.current = task.id;
           handleSelectTask(task.id);
         }}
         onContextMenu={(e) => {
           if (!canEditWorkspace) return;
           e.preventDefault();
           e.stopPropagation();
-          setContextMenu({
-            task,
-            x: e.clientX,
-            y: e.clientY,
-          });
+          if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+            const selectedList = tasks.filter((t) => selectedTaskIds.has(t.id));
+            setContextMenu({
+              task,
+              tasks: selectedList,
+              x: e.clientX,
+              y: e.clientY,
+            });
+          } else {
+            setSelectedTaskIds(new Set([task.id]));
+            lastSelectedTaskIdRef.current = task.id;
+            setContextMenu({
+              task,
+              tasks: [task],
+              x: e.clientX,
+              y: e.clientY,
+            });
+          }
         }}
         onTouchStart={(e) => {
           if (!canEditWorkspace) return;
+          const dragIds =
+            selectedTaskIds.has(task.id) && selectedTaskIds.size > 1
+              ? Array.from(selectedTaskIds)
+              : [task.id];
           handleTouchStart(e, {
             type: 'task',
             id: task.id,
-            title: task.title,
+            ids: dragIds,
+            title: dragIds.length > 1 ? `${dragIds.length} tasks` : task.title,
             sortKey: task.sortKey,
             projectId: task.projectId,
           });
@@ -3716,12 +3882,40 @@ export function App() {
         draggable={canEditWorkspace}
         onDragStart={(e) => {
           e.stopPropagation();
-          e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'task', id: task.id }));
+          const dragIds =
+            selectedTaskIds.has(task.id) && selectedTaskIds.size > 1
+              ? Array.from(selectedTaskIds)
+              : [task.id];
+          e.dataTransfer.setData(
+            'text/plain',
+            JSON.stringify({ type: 'task', id: task.id, ids: dragIds })
+          );
           e.dataTransfer.effectAllowed = 'copyMove';
+          if (dragIds.length > 1 && e.dataTransfer.setDragImage) {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const ghost = e.currentTarget.cloneNode(true);
+            ghost.style.position = 'fixed';
+            ghost.style.top = '-9999px';
+            ghost.style.left = '-9999px';
+            ghost.style.width = `${rect.width}px`;
+            ghost.style.background = 'var(--bg-card)';
+            ghost.style.borderRadius = '8px';
+            ghost.style.boxShadow = '0 8px 20px rgba(0, 0, 0, 0.22)';
+            ghost.style.overflow = 'visible';
+            ghost.style.margin = '0';
+            const badge = document.createElement('span');
+            badge.className = 'task-drag-count-badge';
+            badge.textContent = `+${dragIds.length - 1}`;
+            ghost.appendChild(badge);
+            document.body.appendChild(ghost);
+            e.dataTransfer.setDragImage(ghost, Math.min(40, rect.width / 2), rect.height / 2);
+            requestAnimationFrame(() => ghost.remove());
+          }
           setDraggedItem({
             type: 'task',
             id: task.id,
-            title: task.title,
+            ids: dragIds,
+            title: dragIds.length > 1 ? `${dragIds.length} tasks` : task.title,
             sortKey: task.sortKey,
             projectId: task.projectId,
           });
@@ -3737,7 +3931,10 @@ export function App() {
             // Dragging label over a task to apply that label!
             setDragOverTarget({ type: 'task-label', id: task.id });
             e.dataTransfer.dropEffect = 'copy';
-          } else if (draggedItem?.type === 'task' && draggedItem.id !== task.id) {
+          } else if (
+            draggedItem?.type === 'task' &&
+            !(draggedItem.ids ? draggedItem.ids.includes(task.id) : draggedItem.id === task.id)
+          ) {
             // Reordering tasks
             const rect = e.currentTarget.getBoundingClientRect();
             const relY = e.clientY - rect.top;
@@ -3756,14 +3953,29 @@ export function App() {
           e.preventDefault();
           e.stopPropagation();
           if (draggedItem?.type === 'project') {
-            // Project dragged over task -> Reassign task to project!
-            handleMoveTaskToProject(task.id, draggedItem.id);
+            // Project dragged over task -> Reassign task(s) to project!
+            const targetIds =
+              selectedTaskIds.has(task.id) && selectedTaskIds.size > 1
+                ? Array.from(selectedTaskIds)
+                : task.id;
+            handleMoveTaskToProject(targetIds, draggedItem.id);
           } else if (draggedItem?.type === 'label') {
-            // Label dragged over task -> Toggle label on task!
-            handleToggleTaskLabel(task.id, draggedItem.id);
-          } else if (draggedItem?.type === 'task' && draggedItem.id !== task.id) {
-            // Task dragged over task -> Reorder task!
-            handleReorderTask(draggedItem.id, task.id, dragOverTarget?.position || 'bottom');
+            // Label dragged over task -> Toggle label on task(s)!
+            const targetIds =
+              selectedTaskIds.has(task.id) && selectedTaskIds.size > 1
+                ? Array.from(selectedTaskIds)
+                : task.id;
+            handleToggleTaskLabel(targetIds, draggedItem.id);
+          } else if (
+            draggedItem?.type === 'task' &&
+            !(draggedItem.ids ? draggedItem.ids.includes(task.id) : draggedItem.id === task.id)
+          ) {
+            // Task(s) dragged over task -> Reorder!
+            handleReorderTask(
+              draggedItem.ids?.length ? draggedItem.ids : draggedItem.id,
+              task.id,
+              dragOverTarget?.position || 'bottom'
+            );
           }
           setDraggedItem(null);
           setDragOverTarget(null);
@@ -3907,7 +4119,20 @@ export function App() {
   }
 
   return (
-    <div className="app-container">
+    <div
+      className="app-container"
+      onClick={(e) => {
+        if (
+          (selectedTaskIds.size > 0 || editingTaskId) &&
+          !e.target.closest(
+            '.task-item, .task-detail-panel, .task-context-menu, .modal-overlay, .sidebar, .app-header, .task-composer, .view-menu-dropdown, button, a, input, select, textarea'
+          )
+        ) {
+          if (selectedTaskIds.size > 0) setSelectedTaskIds(new Set());
+          if (editingTaskId) handleCloseTaskDetail();
+        }
+      }}
+    >
       <AppHeader apiToken={apiToken} authStatus={authStatus} backendMode={backendMode} currentUser={currentUser} handleNavigate={handleNavigate} handleOpenWorkspaceMembersModal={handleOpenWorkspaceMembersModal} handleSelectWorkspace={handleSelectWorkspace} handleSync={handleSync} handleToggleSidebar={handleToggleSidebar} isSyncing={isSyncing} isWorkspaceMenuOpen={isWorkspaceMenuOpen} mobileSearchOpen={mobileSearchOpen} openAuthModal={openAuthModal} searchQuery={searchQuery} setIsWorkspaceMenuOpen={setIsWorkspaceMenuOpen} setMobileSearchOpen={setMobileSearchOpen} setSearchQuery={handleSearchQueryChange} setShowNewWorkspaceModal={setShowNewWorkspaceModal} setShowSettingsModal={setShowSettingsModal} syncWatermark={syncWatermark} tasks={tasks} workspaceId={workspaceId} workspaceMenuRef={workspaceMenuRef} workspaceMeta={workspaceMeta} workspacesList={workspacesList} />
       <Sidebar allLabels={allLabels} apiToken={apiToken} authStatus={authStatus} backendMode={backendMode} canEditWorkspace={canEditWorkspace} currentUser={currentUser} currentView={currentView} deletedTasks={deletedTasks} dragOverTarget={dragOverTarget} draggedItem={draggedItem} handleCloseMobileSidebar={handleCloseMobileSidebar} handleMoveProjectToRoot={handleMoveProjectToRoot} handleMoveTaskToProject={handleMoveTaskToProject} handleNavigate={handleNavigate} handleOpenWorkspaceMembersModal={handleOpenWorkspaceMembersModal} handleSelectWorkspace={handleSelectWorkspace} handleToggleTaskLabel={handleToggleTaskLabel} handleTouchEndClean={handleTouchEndClean} handleTouchStart={handleTouchStart} isSidebarWorkspaceOpen={isSidebarWorkspaceOpen} onAddFilter={() => { setEditingFilter(null); setFilterModalInitialQuery(''); setFilterModalError(''); setShowFilterModal(true); }} onFilterContextMenu={setFilterContextMenu} onAddLabel={() => setShowLabelModal(true)} onLabelContextMenu={setLabelContextMenu} onOpenAddTaskModal={() => setShowAddTaskModal(true)} onOpenImportModal={() => setShowImportModal(true)} openAuthModal={openAuthModal} projectTree={projectTree} projects={projects} renderProjectNode={renderProjectNode} searchQuery={searchQuery} setDragOverTarget={setDragOverTarget} setDraggedItem={setDraggedItem} setIsSidebarWorkspaceOpen={setIsSidebarWorkspaceOpen} setSearchQuery={handleSearchQueryChange} setShowAddProjectModal={setShowAddProjectModal} setShowNewWorkspaceModal={setShowNewWorkspaceModal} setShowSettingsModal={setShowSettingsModal} sidebarOpen={sidebarOpen} sidebarWorkspaceRef={sidebarWorkspaceRef} syncWatermark={syncWatermark} tasks={tasks} touchJustDraggedRef={touchJustDraggedRef} workspaceFilters={workspaceFilters} viewCounts={viewCounts} workspaceId={workspaceId} workspaceMeta={workspaceMeta} workspacesList={workspacesList} />
       <MainContent activeSavedFilter={activeSavedFilter} allLabels={allLabels} canEditWorkspace={canEditWorkspace} collapsedGroups={collapsedGroups} completedTasksInView={completedTasksInView} currentProject={currentProject} currentView={currentView} deletedTasks={deletedTasks} errorMessage={errorMessage} filterError={filterError} filteredTasks={filteredTasks} groupBy={groupBy} handleCreateTask={handleCreateTask} handleCreateWorkspaceLabel={handleCreateWorkspaceLabel} handleNavigate={handleNavigate} handleRestoreTask={handleRestoreTask} handleToggleNewTaskLabel={handleToggleNewTaskLabel} isAddingTask={isAddingTask} isCompletedSectionCollapsed={isCompletedSectionCollapsed} isNewTaskLabelSelectorOpen={isNewTaskLabelSelectorOpen} isViewMenuOpen={isViewMenuOpen} labelColorMap={labelColorMap} newTaskDesc={newTaskDesc} newTaskLabelSelectorRef={newTaskLabelSelectorRef} newTaskLabelTriggerBtnRef={newTaskLabelTriggerBtnRef} newTaskLabels={newTaskLabels} newTaskPriority={newTaskPriority} newTaskProject={newTaskProject} newTaskTitle={newTaskTitle} onSaveSearchAsFilter={(q) => { setEditingFilter(null); setFilterModalInitialQuery(q); setFilterModalError(''); setShowFilterModal(true); }} projectBreadcrumbs={projectBreadcrumbs} projects={projects} renderTaskItem={renderTaskItem} searchQuery={searchQuery} setErrorMessage={setErrorMessage} setFilterContextMenu={setFilterContextMenu} setIsAddingTask={setIsAddingTask} setIsCompletedSectionCollapsed={setIsCompletedSectionCollapsed} setIsNewTaskLabelSelectorOpen={setIsNewTaskLabelSelectorOpen} setIsViewMenuOpen={setIsViewMenuOpen} setNewTaskDesc={setNewTaskDesc} setNewTaskLabels={setNewTaskLabels} setNewTaskPriority={setNewTaskPriority} setNewTaskProject={setNewTaskProject} setNewTaskTitle={setNewTaskTitle} setProjectContextMenu={setProjectContextMenu} setSearchQuery={handleSearchQueryChange} showCompletedTasks={showCompletedTasks} sortBy={sortBy} sortDirection={sortDirection} taskGroups={taskGroups} tasks={tasks} toggleGroupCollapse={toggleGroupCollapse} toggleShowCompletedTasks={toggleShowCompletedTasks} toggleSortDirection={toggleSortDirection} updateGroupBy={updateGroupBy} updateSortBy={updateSortBy} viewMenuBtnRef={viewMenuBtnRef} viewMenuRef={viewMenuRef} />
@@ -3933,6 +4158,9 @@ export function App() {
               ? `#${touchGhostItem.name}`
               : touchGhostItem.title || touchGhostItem.name || 'Moving...'}
           </span>
+          {touchGhostItem.ids?.length > 1 && (
+            <span className="task-drag-count-badge">+{touchGhostItem.ids.length - 1}</span>
+          )}
         </div>
       )}
 

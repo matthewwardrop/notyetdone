@@ -312,7 +312,7 @@ export function Sidebar({
               onDrop={(e) => {
                 e.preventDefault();
                 if (draggedItem?.type === 'task') {
-                  handleMoveTaskToProject(draggedItem.id, 'inbox');
+                  handleMoveTaskToProject(draggedItem.ids?.length ? draggedItem.ids : draggedItem.id, 'inbox');
                 }
                 setDraggedItem(null);
                 setDragOverTarget(null);
@@ -522,7 +522,10 @@ export function Sidebar({
                       e.preventDefault();
                       e.stopPropagation();
                       if (draggedItem?.type === 'task') {
-                        handleToggleTaskLabel?.(draggedItem.id, lbl.name);
+                        handleToggleTaskLabel?.(
+                          draggedItem.ids?.length ? draggedItem.ids : draggedItem.id,
+                          lbl.name
+                        );
                       }
                       setDraggedItem(null);
                       setDragOverTarget(null);
