@@ -2496,6 +2496,11 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   user-select: none;
 }
 
+.task-group-header .tree-expander-btn,
+.completed-header .tree-expander-btn {
+  position: static;
+}
+
 .task-group-title {
   font-size: 13px;
   font-weight: 700;
