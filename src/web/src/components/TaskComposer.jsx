@@ -420,7 +420,7 @@ export function TaskComposer({
                 title="Click to remove label"
                 onClick={() => handleToggleLabel(l)}
               >
-                @{l} <span className="task-tag-remove">×</span>
+                #{l} <span className="task-tag-remove">×</span>
               </span>
             );
           })}
@@ -474,7 +474,7 @@ export function TaskComposer({
                 <option value=""># Inbox</option>
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
-                    # {p.name}
+                    @ {p.name}
                   </option>
                 ))}
               </select>

@@ -391,7 +391,7 @@ export function TaskDetailPanel({
                   <option value="">Inbox</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
-                      # {p.name}
+                      @ {p.name}
                     </option>
                   ))}
                 </select>
@@ -660,7 +660,7 @@ export function TaskDetailPanel({
                       title={canEditWorkspace ? "Click to remove label" : undefined}
                       onClick={canEditWorkspace ? () => handleToggleTaskLabel(editingTask.id, l, false) : undefined}
                     >
-                      @{l} {canEditWorkspace && <span className="task-tag-remove">×</span>}
+                      #{l} {canEditWorkspace && <span className="task-tag-remove">×</span>}
                     </span>
                   );
                 })}

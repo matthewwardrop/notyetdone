@@ -25,7 +25,7 @@ export function LabelSelectorPopover({
   const [searchQuery, setSearchQuery] = useState('');
   const [color, setColor] = useState('#246fe0');
 
-  const cleanQuery = searchQuery.trim().replace(/^@/, '');
+  const cleanQuery = searchQuery.trim().replace(/^#/, '');
   const filteredLabels = allLabels.filter((l) =>
     l.name.toLowerCase().includes(cleanQuery.toLowerCase())
   );
@@ -104,7 +104,7 @@ export function LabelSelectorPopover({
                   backgroundColor: lbl.color || 'var(--text-muted)',
                 }}
               />
-              <span className="label-name-text">@{lbl.name}</span>
+              <span className="label-name-text">#{lbl.name}</span>
             </div>
           );
         })}
@@ -120,7 +120,7 @@ export function LabelSelectorPopover({
         <div className="label-create-box">
           <div className="label-create-header">
             <span>Create:</span>
-            <strong>@{cleanQuery}</strong>
+            <strong>#{cleanQuery}</strong>
           </div>
           <div className="label-color-swatches">
             {LABEL_PRESET_COLORS.map((c) => (

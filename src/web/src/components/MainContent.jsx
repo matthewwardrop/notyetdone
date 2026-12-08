@@ -409,7 +409,7 @@ export function MainContent({
                                 : {}
                             }
                           >
-                            @{l}
+                            #{l}
                           </span>
                         );
                       })}
