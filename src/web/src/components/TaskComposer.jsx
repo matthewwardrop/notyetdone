@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   PlusIcon,
   AtIcon,
+  InboxIcon,
   TodayCalendarIcon,
   PRIORITY_META,
 } from '../icons';
@@ -464,14 +465,22 @@ export function TaskComposer({
         {/* Left: Project Selector (if allowed) */}
         <div className="task-composer-bottom-left">
           {showProjectSelector ? (
-            <div className="task-composer-project-wrapper">
+            <div
+              className="task-composer-project-wrapper"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              {!projectId ? (
+                <InboxIcon size={13} color="#246fe0" />
+              ) : (
+                <AtIcon size={13} color="var(--text-muted)" />
+              )}
               <select
                 className="chip-btn task-composer-project-select"
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
                 title="Select project"
               >
-                <option value=""># Inbox</option>
+                <option value="">Inbox</option>
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     @ {p.name}
