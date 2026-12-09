@@ -3780,32 +3780,58 @@ export function App() {
     if (!canEditWorkspace) return;
     if (draggedFilterId === targetFilterId) return;
 
+    const draggedFilter = workspaceFilters.find((f) => f.id === draggedFilterId);
+    if (!draggedFilter) return;
+
     const ordered = workspaceFilters
       .filter((f) => f.id !== draggedFilterId)
       .sort(compareFilters);
     const targetIdx = ordered.findIndex((f) => f.id === targetFilterId);
     if (targetIdx === -1) return;
 
-    const prevFilter = position === 'top' ? (targetIdx > 0 ? ordered[targetIdx - 1] : null) : ordered[targetIdx];
-    const nextFilter = position === 'top' ? ordered[targetIdx] : (targetIdx < ordered.length - 1 ? ordered[targetIdx + 1] : null);
+    const insertIdx = position === 'top' ? targetIdx : targetIdx + 1;
+    const prevFilter = insertIdx > 0 ? ordered[insertIdx - 1] : null;
+    const nextFilter = insertIdx < ordered.length ? ordered[insertIdx] : null;
 
-    let prevKey = prevFilter?.sortKey || null;
-    let nextKey = nextFilter?.sortKey || null;
-    if (prevKey && nextKey && prevKey === nextKey) {
-      if (position === 'top') prevKey = null;
-      else nextKey = null;
+    const prevKey = prevFilter?.sortKey || null;
+    const nextKey = nextFilter?.sortKey || null;
+    const needsReindex =
+      ordered.some((f) => !f.sortKey) ||
+      Boolean(prevKey && nextKey && prevKey >= nextKey);
+
+    let updates = [];
+    if (needsReindex) {
+      const desiredOrder = [
+        ...ordered.slice(0, insertIdx),
+        draggedFilter,
+        ...ordered.slice(insertIdx),
+      ];
+      let lastKey = null;
+      const reindexed = desiredOrder.map((f) => {
+        const nextSortKey = fractionalIndexBetween(lastKey, null);
+        lastKey = nextSortKey;
+        if (f.sortKey !== nextSortKey) {
+          updates.push({ id: f.id, sortKey: nextSortKey });
+        }
+        return { ...f, sortKey: nextSortKey };
+      });
+      setWorkspaceFilters(reindexed);
+    } else {
+      const newSortKey = fractionalIndexBetween(prevKey, nextKey);
+      updates = [{ id: draggedFilterId, sortKey: newSortKey }];
+      setWorkspaceFilters((prev) =>
+        prev
+          .map((f) => (f.id === draggedFilterId ? { ...f, sortKey: newSortKey } : f))
+          .sort(compareFilters)
+      );
     }
 
-    const newSortKey = fractionalIndexBetween(prevKey, nextKey);
-
-    setWorkspaceFilters((prev) =>
-      prev
-        .map((f) => (f.id === draggedFilterId ? { ...f, sortKey: newSortKey } : f))
-        .sort(compareFilters)
-    );
-
     try {
-      await client.updateFilter(workspaceId, draggedFilterId, { sortKey: newSortKey });
+      await Promise.all(
+        updates.map(({ id, sortKey }) =>
+          client.updateFilter(workspaceId, id, { sortKey })
+        )
+      );
       loadData();
     } catch (err) {
       setErrorMessage(err.message);

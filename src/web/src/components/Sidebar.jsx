@@ -353,8 +353,8 @@ export function Sidebar({
                 const isDragOver = dragOverTarget?.type === 'filter' && dragOverTarget?.id === flt.id;
                 const dragClass = isDragOver
                   ? dragOverTarget.position === 'top'
-                    ? 'drag-over-top'
-                    : 'drag-over-bottom'
+                    ? 'drop-indicator-top'
+                    : 'drop-indicator-bottom'
                   : '';
                 return (
                   <SidebarNavItem
@@ -379,23 +379,25 @@ export function Sidebar({
                     }}
                     onTouchStart={(e) => {
                       if (!canEditWorkspace) return;
-                      handleTouchStart(e, { type: 'filter', id: flt.id });
+                      handleTouchStart(e, { type: 'filter', id: flt.id, name: flt.name });
                     }}
                     onTouchEnd={handleTouchEndClean}
+                    onTouchCancel={handleTouchEndClean}
                     onDragStart={(e) => {
                       if (!canEditWorkspace) return;
                       e.stopPropagation();
-                      e.dataTransfer.setData('text/plain', flt.id);
+                      e.dataTransfer.setData(
+                        'text/plain',
+                        JSON.stringify({ type: 'filter', id: flt.id })
+                      );
                       e.dataTransfer.effectAllowed = 'move';
-                      setTimeout(() => {
-                        setDraggedItem({ type: 'filter', id: flt.id });
-                      }, 0);
+                      setDraggedItem({ type: 'filter', id: flt.id, name: flt.name });
                     }}
                     onDragOver={(e) => {
                       if (!canEditWorkspace) return;
+                      e.preventDefault();
+                      e.stopPropagation();
                       if (draggedItem?.type === 'filter' && draggedItem.id !== flt.id) {
-                        e.preventDefault();
-                        e.stopPropagation();
                         e.dataTransfer.dropEffect = 'move';
                         const rect = e.currentTarget.getBoundingClientRect();
                         const pos = e.clientY - rect.top < rect.height * 0.5 ? 'top' : 'bottom';
@@ -408,17 +410,24 @@ export function Sidebar({
                         }
                       }
                     }}
+                    onDragLeave={(e) => {
+                      e.stopPropagation();
+                      if (e.currentTarget.contains(e.relatedTarget)) return;
+                      if (dragOverTarget?.type === 'filter' && dragOverTarget?.id === flt.id) {
+                        setDragOverTarget(null);
+                      }
+                    }}
                     onDrop={(e) => {
                       if (!canEditWorkspace) return;
+                      e.preventDefault();
+                      e.stopPropagation();
                       if (draggedItem?.type === 'filter' && draggedItem.id !== flt.id) {
-                        e.preventDefault();
-                        e.stopPropagation();
                         const rect = e.currentTarget.getBoundingClientRect();
                         const pos = e.clientY - rect.top < rect.height * 0.5 ? 'top' : 'bottom';
                         onReorderFilter?.(draggedItem.id, flt.id, pos);
-                        setDraggedItem(null);
-                        setDragOverTarget(null);
                       }
+                      setDraggedItem(null);
+                      setDragOverTarget(null);
                     }}
                     onDragEnd={() => {
                       setDraggedItem(null);
