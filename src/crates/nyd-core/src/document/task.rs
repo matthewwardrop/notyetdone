@@ -95,7 +95,7 @@ impl TaskDocument {
 
         doc.put(ROOT, "status", TaskStatus::Todo.as_str())?;
         doc.put(ROOT, "is_completed", false)?;
-        doc.put(ROOT, "priority", ScalarValue::Null)?;
+        doc.put(ROOT, "priority", 4i64)?;
         doc.put(ROOT, "sort_key", sort_key)?;
         doc.put(ROOT, "day_order", ScalarValue::Null)?;
         doc.put(ROOT, "is_collapsed", false)?;
@@ -403,10 +403,8 @@ impl TaskDocument {
 
 
     pub fn set_priority(&mut self, priority: Option<i16>, now_iso: &str) -> Result<(), CoreError> {
-        match priority {
-            Some(p) => self.doc.put(ROOT, "priority", i64::from(p))?,
-            None => self.doc.put(ROOT, "priority", ScalarValue::Null)?,
-        };
+        let prio = priority.unwrap_or(4);
+        self.doc.put(ROOT, "priority", i64::from(prio))?;
         self.doc.put(ROOT, "updated_at", now_iso)?;
         Ok(())
     }
@@ -790,7 +788,7 @@ impl TaskDocument {
         let status = TaskStatus::parse(&get_string(&self.doc, &ROOT, "status")?.unwrap_or_default());
         let is_completed = get_bool(&self.doc, &ROOT, "is_completed")?
             .unwrap_or(status == TaskStatus::Done);
-        let priority = get_i64(&self.doc, &ROOT, "priority")?.map(|v| v as i16);
+        let priority = Some(get_i64(&self.doc, &ROOT, "priority")?.map(|v| v as i16).unwrap_or(4));
         let sort_key = get_string(&self.doc, &ROOT, "sort_key")?.unwrap_or_else(|| "V".into());
         let day_order = get_i64(&self.doc, &ROOT, "day_order")?.map(|v| v as i32);
         let is_collapsed = get_bool(&self.doc, &ROOT, "is_collapsed")?.unwrap_or(false);

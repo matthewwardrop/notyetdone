@@ -446,10 +446,12 @@ pub fn translate_todoist_filter(query: &str) -> String {
         // Handle Todoist `#Project` -> `@Project`, `##Project` -> `@@Project`, `@label` -> `#label`
         // (auto-backtick if name contains spaces)
         if (ch == '#' || ch == '@') && !after_colon {
-            if ch == '#' && i + 1 < len && bytes[i + 1] as char == '#' {
+            let is_hash = ch == '#';
+            let is_double_hash = is_hash && i + 1 < len && bytes[i + 1] as char == '#';
+            if is_double_hash {
                 out.push_str("@@");
                 i += 2;
-            } else if ch == '#' {
+            } else if is_hash {
                 out.push('@');
                 i += 1;
             } else {
@@ -471,7 +473,11 @@ pub fn translate_todoist_filter(query: &str) -> String {
             let raw_name = std::str::from_utf8(&bytes[start..i]).unwrap_or("");
             let trimmed = raw_name.trim_end();
             let trailing_ws_len = raw_name.len() - trimmed.len();
-            if trimmed.contains(char::is_whitespace) || trimmed.contains(':') {
+            if is_hash && trimmed.eq_ignore_ascii_case("inbox") {
+                let prefix_len = if is_double_hash { 2 } else { 1 };
+                out.truncate(out.len() - prefix_len);
+                out.push_str("!project");
+            } else if trimmed.contains(char::is_whitespace) || trimmed.contains(':') {
                 out.push('`');
                 out.push_str(trimmed);
                 out.push('`');
@@ -694,15 +700,22 @@ pub fn translate_todoist_filter(query: &str) -> String {
                 i = end;
                 continue;
             }
-            if let Some(end) = match_ci_phrase(i, "no assignee")
-                .or_else(|| match_ci_phrase(i, "shared"))
-            {
+            if let Some(end) = match_ci_phrase(i, "no assignee") {
                 out.push_str("!assignee");
                 i = end;
                 continue;
             }
+            if let Some(end) = match_ci_phrase(i, "shared") {
+                let trimmed_len = out.trim_end().len();
+                if out[..trimmed_len].ends_with('!') {
+                    out.truncate(trimmed_len - 1);
+                }
+                stripped_term = true;
+                i = end;
+                continue;
+            }
             if let Some(end) = match_ci_phrase(i, "no priority") {
-                out.push_str("!priority");
+                out.push_str("p4");
                 i = end;
                 continue;
             }
@@ -718,7 +731,7 @@ pub fn translate_todoist_filter(query: &str) -> String {
             if let Some(end) = match_ci_phrase(i, "overdue")
                 .or_else(|| match_ci_phrase(i, "od"))
             {
-                out.push_str("due before: today");
+                out.push_str("overdue");
                 i = end;
                 continue;
             }
@@ -1133,13 +1146,28 @@ impl Importer for TodoistImporter {
             let due_view = task.due.as_ref().and_then(|d| {
                 let d_str = d.date.clone()
                     .or_else(|| d.datetime.as_ref().map(|dt| if dt.len() >= 10 { dt[..10].to_string() } else { dt.clone() }));
-                d_str.map(|dt| TaskDueView {
-                    date: dt,
-                    datetime: d.datetime.clone(),
-                    timezone: d.timezone.clone(),
-                    string: d.string.clone(),
-                    lang: None,
-                    is_recurring: d.is_recurring,
+                d_str.map(|dt| {
+                    let has_time = d.datetime.is_some() || dt.contains('T');
+                    let has_explicit_offset = d
+                        .datetime
+                        .as_deref()
+                        .or(Some(dt.as_str()))
+                        .is_some_and(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok());
+                    let timezone = d.timezone.clone().or_else(|| {
+                        if has_time && !has_explicit_offset {
+                            Some("local".to_string())
+                        } else {
+                            None
+                        }
+                    });
+                    TaskDueView {
+                        date: dt,
+                        datetime: d.datetime.clone(),
+                        timezone,
+                        string: d.string.clone(),
+                        lang: None,
+                        is_recurring: d.is_recurring,
+                    }
                 })
             });
 
@@ -1430,6 +1458,26 @@ mod tests {
         }"#;
         let task: TodoistTask = serde_json::from_str(task_json).expect("deserialize task with due");
         assert_eq!(task.due.as_ref().and_then(|d| d.date.as_deref()), Some("2026-11-16"));
+
+        let floating_json = r#"{
+            "id": "999",
+            "content": "Data Requirements for Inference Doc Writing",
+            "due": {
+                "date": "2026-10-26T09:00:00",
+                "datetime": "2026-10-26T09:00:00",
+                "timezone": null,
+                "is_recurring": false
+            }
+        }"#;
+        let floating_task: TodoistTask = serde_json::from_str(floating_json).expect("deserialize floating due");
+        let d = floating_task.due.as_ref().unwrap();
+        let has_time = d.datetime.is_some() || d.date.as_deref().is_some_and(|s| s.contains('T'));
+        let has_explicit_offset = d
+            .datetime
+            .as_deref()
+            .or(d.date.as_deref())
+            .is_some_and(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok());
+        assert!(has_time && !has_explicit_offset && d.timezone.is_none());
     }
 
     #[test]
@@ -1439,7 +1487,10 @@ mod tests {
         assert_eq!(todoist_color_to_hex(Some("#FF5500")), Some("#ff5500".to_string()));
 
         let cases = [
-            ("overdue, today", "due before: today | due: today"),
+            ("overdue, today", "overdue | due: today"),
+            ("od & #Inbox", "overdue & !project"),
+            ("##Inbox & no priority", "!project & p4"),
+            ("shared & today", "due: today"),
             ("today & p1 & @urgent", "due: today & p1 & #urgent"),
             ("no date & !subtask", "!due & !parent"),
             ("#My Project & due before: +7 days", "@`My Project` & due before: +7 days"),

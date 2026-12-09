@@ -129,6 +129,7 @@ pub enum FilterExpr {
         qualifier: DateQualifier,
         date_expr: String,
     },
+    Overdue,
     TextQuery(String),
 }
 
@@ -448,7 +449,7 @@ impl Parser {
                 | LexToken::Quoted { .. },
             ) => true,
             Some(LexToken::Word { text, .. }) => {
-                if parse_priority_shorthand(text).is_some() {
+                if parse_priority_shorthand(text).is_some() || text.eq_ignore_ascii_case("overdue") {
                     return true;
                 }
                 if let Some(field) = FieldKey::parse(text) {
@@ -523,6 +524,10 @@ impl Parser {
                 Ok((FilterExpr::TextQuery(text), TokenCategory::Text))
             }
             Some(LexToken::Word { text, pos }) => {
+                if text.eq_ignore_ascii_case("overdue") {
+                    self.next();
+                    return Ok((FilterExpr::Overdue, TokenCategory::Field(FieldKey::Due)));
+                }
                 if let Some(p_val) = parse_priority_shorthand(&text) {
                     self.next();
                     return Ok((
@@ -741,9 +746,13 @@ pub fn parse_human_date_with_tz(
         return Ok(ParsedDate::Exact(dt.with_timezone(&Utc)));
     }
 
-    // Relative offsets ("+4 hours", "in 1 minute", "4 hours ago")
-    if let Some(dt) = try_parse_relative_date(&lower, now) {
-        return Ok(ParsedDate::Exact(dt));
+    if lower == "now" {
+        return Ok(ParsedDate::Exact(now));
+    }
+
+    // Relative offsets ("+4 hours", "+7 days", "in 1 minute", "4 hours ago")
+    if let Some(parsed) = try_parse_relative_date(&lower, now, local_now.date_naive()) {
+        return Ok(parsed);
     }
 
     // Check for "<date> [at] <time>" or standalone "<time>"
@@ -828,20 +837,44 @@ fn split_date_and_time(lower: &str) -> Option<(&str, NaiveTime)> {
     None
 }
 
-fn parse_unit_duration(amount: i64, unit: &str) -> Option<Duration> {
+enum RelativeOffset {
+    SubDay(Duration),
+    Days(i64),
+}
+
+fn parse_unit_offset(amount: i64, unit: &str) -> Option<RelativeOffset> {
     match unit.trim_end_matches('s') {
-        "sec" | "second" => Some(Duration::seconds(amount)),
-        "min" | "minute" => Some(Duration::minutes(amount)),
-        "hr" | "hour" => Some(Duration::hours(amount)),
-        "day" => Some(Duration::days(amount)),
-        "wk" | "week" => Some(Duration::weeks(amount)),
-        "month" => Some(Duration::days(amount * 30)),
-        "yr" | "year" => Some(Duration::days(amount * 365)),
+        "sec" | "second" => Some(RelativeOffset::SubDay(Duration::seconds(amount))),
+        "min" | "minute" => Some(RelativeOffset::SubDay(Duration::minutes(amount))),
+        "hr" | "hour" => Some(RelativeOffset::SubDay(Duration::hours(amount))),
+        "day" => Some(RelativeOffset::Days(amount)),
+        "wk" | "week" => Some(RelativeOffset::Days(amount * 7)),
+        "month" => Some(RelativeOffset::Days(amount * 30)),
+        "yr" | "year" => Some(RelativeOffset::Days(amount * 365)),
         _ => None,
     }
 }
 
-fn try_parse_relative_date(lower: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+fn apply_relative_offset(
+    offset: RelativeOffset,
+    now: DateTime<Utc>,
+    local_today: NaiveDate,
+    negate: bool,
+) -> ParsedDate {
+    match offset {
+        RelativeOffset::SubDay(dur) => ParsedDate::Exact(if negate { now - dur } else { now + dur }),
+        RelativeOffset::Days(days) => {
+            let signed_days = if negate { -days } else { days };
+            ParsedDate::DateOnly(local_today + Duration::days(signed_days))
+        }
+    }
+}
+
+fn try_parse_relative_date(
+    lower: &str,
+    now: DateTime<Utc>,
+    local_today: NaiveDate,
+) -> Option<ParsedDate> {
     let words: Vec<&str> = lower.split_whitespace().collect();
     if words.is_empty() {
         return None;
@@ -850,22 +883,22 @@ fn try_parse_relative_date(lower: &str, now: DateTime<Utc>) -> Option<DateTime<U
     // "in <n> <unit>"
     if words.len() == 3 && words[0] == "in" {
         let n: i64 = words[1].parse().ok()?;
-        let dur = parse_unit_duration(n, words[2])?;
-        return Some(now + dur);
+        let off = parse_unit_offset(n, words[2])?;
+        return Some(apply_relative_offset(off, now, local_today, false));
     }
 
     // "<n> <unit> ago"
     if words.len() == 3 && words[2] == "ago" {
         let n: i64 = words[0].parse().ok()?;
-        let dur = parse_unit_duration(n, words[1])?;
-        return Some(now - dur);
+        let off = parse_unit_offset(n, words[1])?;
+        return Some(apply_relative_offset(off, now, local_today, true));
     }
 
-    // "+4 hours" or "-4 hours"
+    // "+4 hours" or "-4 hours" or "+7 days"
     if words.len() == 2 && (words[0].starts_with('+') || words[0].starts_with('-')) {
         let n: i64 = words[0].parse().ok()?;
-        let dur = parse_unit_duration(n, words[1])?;
-        return Some(now + dur);
+        let off = parse_unit_offset(n, words[1])?;
+        return Some(apply_relative_offset(off, now, local_today, false));
     }
 
     // Compact "+4h" / "-30m" / "+2d"
@@ -885,8 +918,8 @@ fn try_parse_relative_date(lower: &str, now: DateTime<Utc>) -> Option<DateTime<U
             "w" => "week",
             other => other,
         };
-        let dur = parse_unit_duration(n, unit)?;
-        return Some(now + dur);
+        let off = parse_unit_offset(n, unit)?;
+        return Some(apply_relative_offset(off, now, local_today, false));
     }
 
     None
@@ -1124,6 +1157,7 @@ pub fn evaluate_filter(
             let target = parse_human_date_with_tz(date_expr, ctx.now, ctx.tz_offset_minutes)?;
             Ok(compare_task_date(*field, *qualifier, target, task, ctx.tz_offset_minutes))
         }
+        FilterExpr::Overdue => Ok(is_task_overdue(task, ctx.now, ctx.tz_offset_minutes)),
     }
 }
 
@@ -1188,7 +1222,7 @@ fn match_field_value(
             let p: i16 = cleaned
                 .parse()
                 .map_err(|_| FilterError::InvalidNumber(val.to_string(), "priority".into()))?;
-            Ok(task.priority == Some(p))
+            Ok(task.priority.unwrap_or(4) == p)
         }
         FieldKey::Project => {
             let Some(pid) = task.project_id.as_ref() else {
@@ -1261,12 +1295,32 @@ fn match_field_value(
     }
 }
 
-fn parse_stored_date(raw: &str) -> Option<ParsedDate> {
+fn parse_stored_date(
+    raw: &str,
+    tz_offset_minutes: i32,
+    due_timezone: Option<&str>,
+) -> Option<ParsedDate> {
     if let Ok(dt) = DateTime::parse_from_rfc3339(raw) {
         return Some(ParsedDate::Exact(dt.with_timezone(&Utc)));
     }
-    if let Ok(ndt) = NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S") {
-        return Some(ParsedDate::Exact(Utc.from_utc_datetime(&ndt)));
+    for fmt in [
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+    ] {
+        if let Ok(ndt) = NaiveDateTime::parse_from_str(raw, fmt) {
+            let is_utc = due_timezone.is_some_and(|tz| tz.eq_ignore_ascii_case("UTC"));
+            let utc_dt = if is_utc {
+                Utc.from_utc_datetime(&ndt)
+            } else {
+                let tz_delta = Duration::minutes(tz_offset_minutes as i64);
+                Utc.from_utc_datetime(&ndt) - tz_delta
+            };
+            return Some(ParsedDate::Exact(utc_dt));
+        }
     }
     if let Ok(d) = NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
         return Some(ParsedDate::DateOnly(d));
@@ -1274,21 +1328,54 @@ fn parse_stored_date(raw: &str) -> Option<ParsedDate> {
     None
 }
 
-fn extract_task_date(field: FieldKey, task: &TaskView) -> Option<ParsedDate> {
-    let raw: &str = match field {
-        FieldKey::Created => &task.created_at,
-        FieldKey::Updated => &task.updated_at,
-        FieldKey::CompletedAt => task.completed_at.as_deref()?,
+fn extract_task_date(
+    field: FieldKey,
+    task: &TaskView,
+    tz_offset_minutes: i32,
+) -> Option<ParsedDate> {
+    match field {
+        FieldKey::Created => parse_stored_date(&task.created_at, tz_offset_minutes, None),
+        FieldKey::Updated => parse_stored_date(&task.updated_at, tz_offset_minutes, None),
+        FieldKey::CompletedAt => task
+            .completed_at
+            .as_deref()
+            .and_then(|s| parse_stored_date(s, tz_offset_minutes, None)),
         FieldKey::Due => task
             .due
             .as_ref()
-            .and_then(|d| d.datetime.as_deref().or(Some(d.date.as_str())))
-            .or(task.due_date.as_deref())?,
-        FieldKey::Deadline => task.deadline.as_ref().map(|d| d.date.as_str())?,
-        FieldKey::Start => task.start_date.as_deref()?,
-        _ => return None,
+            .and_then(|d| {
+                d.datetime
+                    .as_deref()
+                    .and_then(|s| parse_stored_date(s, tz_offset_minutes, d.timezone.as_deref()))
+                    .or_else(|| parse_stored_date(&d.date, tz_offset_minutes, d.timezone.as_deref()))
+            })
+            .or_else(|| {
+                task.due_date
+                    .as_deref()
+                    .and_then(|s| parse_stored_date(s, tz_offset_minutes, None))
+            }),
+        FieldKey::Deadline => task
+            .deadline
+            .as_ref()
+            .and_then(|d| parse_stored_date(&d.date, tz_offset_minutes, None)),
+        FieldKey::Start => task
+            .start_date
+            .as_deref()
+            .and_then(|s| parse_stored_date(s, tz_offset_minutes, None)),
+        _ => None,
+    }
+}
+
+fn is_task_overdue(task: &TaskView, now: DateTime<Utc>, tz_offset_minutes: i32) -> bool {
+    let Some(actual) = extract_task_date(FieldKey::Due, task, tz_offset_minutes) else {
+        return false;
     };
-    parse_stored_date(raw)
+    let tz_delta = Duration::minutes(tz_offset_minutes as i64);
+    let local_today = (now + tz_delta).date_naive();
+    match actual {
+        ParsedDate::Exact(a) => a < now,
+        ParsedDate::DateOnly(a) => a < local_today,
+    }
 }
 
 fn compare_task_date(
@@ -1298,7 +1385,7 @@ fn compare_task_date(
     task: &TaskView,
     tz_offset_minutes: i32,
 ) -> bool {
-    let Some(actual) = extract_task_date(field, task) else {
+    let Some(actual) = extract_task_date(field, task, tz_offset_minutes) else {
         return false;
     };
     let tz_delta = Duration::minutes(tz_offset_minutes as i64);
@@ -1614,5 +1701,86 @@ mod tests {
 
         let e3 = parse_filter("\"organic milk\" & !@done").unwrap();
         assert!(evaluate_filter(&e3, &t, &ctx).unwrap());
+    }
+
+    #[test]
+    fn test_floating_datetime_overdue_and_calendar_days() {
+        // 2026-12-08 22:00 PST = 2026-12-09T06:00:00Z
+        let utc_now = DateTime::parse_from_rfc3339("2026-12-09T06:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let ctx_pst = FilterContext::new(&[], utc_now).with_tz_offset(-480);
+
+        let local_today = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        assert_eq!(
+            parse_human_date_with_tz("+0 days", utc_now, -480).unwrap(),
+            ParsedDate::DateOnly(local_today)
+        );
+        assert_eq!(
+            parse_human_date_with_tz("+1 day", utc_now, -480).unwrap(),
+            ParsedDate::DateOnly(local_today + Duration::days(1))
+        );
+        assert_eq!(
+            parse_human_date_with_tz("+7 days", utc_now, -480).unwrap(),
+            ParsedDate::DateOnly(local_today + Duration::days(7))
+        );
+
+        let overdue_expr = parse_filter("overdue").unwrap();
+
+        // Floating ISO-8601 datetime without timezone from Oct 26
+        let mut t_oct = make_task("oct", "Data Requirements for Inference Doc Writing");
+        t_oct.due = Some(TaskDueView {
+            date: "2026-10-26T09:00:00".into(),
+            datetime: Some("2026-10-26T09:00:00".into()),
+            timezone: Some("local".into()),
+            string: Some("26 Oct 9am".into()),
+            lang: None,
+            is_recurring: false,
+        });
+        assert!(evaluate_filter(&overdue_expr, &t_oct, &ctx_pst).unwrap());
+
+        // Floating datetime earlier today (09:00 PST < 22:00 PST) -> overdue
+        let mut t_earlier_today = make_task("earlier", "Morning task");
+        t_earlier_today.due = Some(TaskDueView {
+            date: "2026-12-08".into(),
+            datetime: Some("2026-12-08T09:00:00".into()),
+            timezone: None,
+            string: None,
+            lang: None,
+            is_recurring: false,
+        });
+        assert!(evaluate_filter(&overdue_expr, &t_earlier_today, &ctx_pst).unwrap());
+
+        // Floating datetime later today (23:30 PST > 22:00 PST) -> NOT overdue
+        let mut t_later_today = make_task("later", "Late night task");
+        t_later_today.due = Some(TaskDueView {
+            date: "2026-12-08".into(),
+            datetime: Some("2026-12-08T23:30:00".into()),
+            timezone: None,
+            string: None,
+            lang: None,
+            is_recurring: false,
+        });
+        assert!(!evaluate_filter(&overdue_expr, &t_later_today, &ctx_pst).unwrap());
+
+        // Date-only task today -> NOT overdue
+        let mut t_today_date_only = make_task("today", "Today all day");
+        t_today_date_only.due_date = Some("2026-12-08".into());
+        assert!(!evaluate_filter(&overdue_expr, &t_today_date_only, &ctx_pst).unwrap());
+
+        // 7-day range: due after: yesterday & due before: +7 days includes day +6, excludes day +7
+        let range_expr = parse_filter("due after: yesterday & due before: +7 days").unwrap();
+        let mut t_day6 = make_task("day6", "Day 6");
+        t_day6.due_date = Some("2026-12-14".into());
+        assert!(evaluate_filter(&range_expr, &t_day6, &ctx_pst).unwrap());
+
+        let mut t_day7 = make_task("day7", "Day 7 (8th day)");
+        t_day7.due_date = Some("2026-12-15".into());
+        assert!(!evaluate_filter(&range_expr, &t_day7, &ctx_pst).unwrap());
+
+        // Priority None defaults to p4 in filter evaluation
+        let t_no_prio = make_task("noprio", "Default priority");
+        let p4_expr = parse_filter("p4").unwrap();
+        assert!(evaluate_filter(&p4_expr, &t_no_prio, &ctx_pst).unwrap());
     }
 }
