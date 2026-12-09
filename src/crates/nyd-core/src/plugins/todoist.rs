@@ -88,6 +88,8 @@ pub struct TodoistFilter {
     pub query: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    #[serde(default, alias = "order", skip_serializing_if = "Option::is_none")]
+    pub item_order: Option<i32>,
     #[serde(default)]
     pub is_deleted: bool,
 }
@@ -1016,7 +1018,8 @@ impl Importer for TodoistImporter {
             }
         }
 
-        // 0b. Import Saved Filters & their Todoist colors
+        // 0b. Import Saved Filters & their Todoist colors (preserving Todoist item_order)
+        filters.sort_by_key(|f| f.item_order.unwrap_or(i32::MAX));
         for filter in filters {
             if filter.is_deleted {
                 continue;
