@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  FiltersLabelsIcon,
+  FilterIcon,
   CompletedIcon,
   TrashIcon,
   SearchIcon,
@@ -177,7 +177,7 @@ export function MainContent({
                   )}
                   {currentView.startsWith('filter:') && activeSavedFilter && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <FiltersLabelsIcon
+                      <FilterIcon
                         size={22}
                         color={activeSavedFilter.color || '#eb8909'}
                       />
@@ -225,7 +225,7 @@ export function MainContent({
                       title="Save current search as a filter"
                       onClick={() => onSaveSearchAsFilter(searchQuery.trim())}
                     >
-                      <FiltersLabelsIcon size={14} />
+                      <FilterIcon size={14} />
                       <span>Save Filter</span>
                     </button>
                   )}

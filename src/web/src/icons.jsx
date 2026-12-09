@@ -116,6 +116,20 @@ export function UpcomingIcon({ size = 18, color = '#692fc2' }) {
   );
 }
 
+export function FilterIcon({ size = 18, color = '#eb8909' }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <path
+        d="M3.5 5h17l-6.5 7.8v5.7l-4 2v-7.7L3.5 5Z"
+        stroke={color}
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function FiltersLabelsIcon({ size = 18, color = '#eb8909' }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none">

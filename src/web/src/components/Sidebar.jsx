@@ -3,7 +3,7 @@ import {
   InboxIcon,
   TodayCalendarIcon,
   UpcomingIcon,
-  FiltersLabelsIcon,
+  FilterIcon,
   HashIcon,
   CompletedIcon,
   TrashIcon,
@@ -372,7 +372,7 @@ export function Sidebar({
                 return (
                   <SidebarNavItem
                     key={flt.id}
-                    icon={<FiltersLabelsIcon size={16} color={flt.color || 'var(--text-muted)'} />}
+                    icon={<FilterIcon size={16} color={flt.color || 'var(--text-muted)'} />}
                     label={flt.name}
                     count={flt.taskCount ?? 0}
                     showZeroCount={true}
