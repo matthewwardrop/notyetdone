@@ -244,27 +244,6 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Sidebar Search Input */}
-        <div className="sidebar-search-container">
-          <SearchIcon size={14} color="var(--text-muted)" />
-          <input
-            type="text"
-            className="sidebar-search-input"
-            placeholder="Filter tasks... (e.g. @work #urgent p1)"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-          {searchQuery && (
-            <button
-              className="sidebar-search-clear-btn"
-              type="button"
-              onClick={() => setSearchQuery('')}
-            >
-              ×
-            </button>
-          )}
-        </div>
-
         <div
           className="sidebar-scroll"
           onScroll={(e) => {

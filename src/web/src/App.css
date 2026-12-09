@@ -3897,10 +3897,6 @@ select, .chip-btn, .view-menu-select {
     display: block !important;
   }
 
-  .sidebar-search-container {
-    display: flex !important;
-  }
-
   .sidebar-footer {
     display: flex !important;
     padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
