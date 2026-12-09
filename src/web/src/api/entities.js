@@ -262,16 +262,17 @@ export function attachMethods(NydApiClient) {
     return data.workspace.updateProject;
   },
 
-  async createFilter(workspaceId, { name, query, color = null }) {
+  async createFilter(workspaceId, { name, query, color = null, sortKey = null }) {
     const mutation = `
-      mutation CreateFilter($wsId: String!, $name: String!, $query: String!, $color: String) {
+      mutation CreateFilter($wsId: String!, $name: String!, $query: String!, $color: String, $sortKey: String) {
         workspace(id: $wsId) {
-          createFilter(name: $name, query: $query, color: $color) {
+          createFilter(name: $name, query: $query, color: $color, sortKey: $sortKey) {
             id
             workspaceId
             name
             query
             color
+            sortKey
             taskCount
             createdAt
             updatedAt
@@ -279,20 +280,21 @@ export function attachMethods(NydApiClient) {
         }
       }
     `;
-    const data = await this.graphql(mutation, { wsId: workspaceId, name, query, color });
+    const data = await this.graphql(mutation, { wsId: workspaceId, name, query, color, sortKey });
     return data.workspace.createFilter;
   },
 
-  async updateFilter(workspaceId, filterId, { name = null, query = null, color = null }) {
+  async updateFilter(workspaceId, filterId, { name = null, query = null, color = null, sortKey = null }) {
     const mutation = `
-      mutation UpdateFilter($wsId: String!, $id: String!, $name: String, $query: String, $color: String) {
+      mutation UpdateFilter($wsId: String!, $id: String!, $name: String, $query: String, $color: String, $sortKey: String) {
         workspace(id: $wsId) {
-          updateFilter(id: $id, name: $name, query: $query, color: $color) {
+          updateFilter(id: $id, name: $name, query: $query, color: $color, sortKey: $sortKey) {
             id
             workspaceId
             name
             query
             color
+            sortKey
             taskCount
             createdAt
             updatedAt
@@ -300,7 +302,7 @@ export function attachMethods(NydApiClient) {
         }
       }
     `;
-    const data = await this.graphql(mutation, { wsId: workspaceId, id: filterId, name, query, color });
+    const data = await this.graphql(mutation, { wsId: workspaceId, id: filterId, name, query, color, sortKey });
     return data.workspace.updateFilter;
   },
 

@@ -10,7 +10,7 @@ use crate::types::{
     ProjectView, SavedFilterView, TaskDeadlineView, TaskDueView, TaskDurationView, TaskView,
 };
 
-const CURRENT_SCHEMA_VERSION: i32 = 2;
+const CURRENT_SCHEMA_VERSION: i32 = 3;
 
 const MIGRATION_V1_BASE: &str = "
     CREATE TABLE IF NOT EXISTS workspace_sync_state (
@@ -131,12 +131,13 @@ const MIGRATION_V1_BASE: &str = "
         name TEXT NOT NULL,
         query TEXT NOT NULL,
         color TEXT,
+        sort_key TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     );
 
     CREATE INDEX IF NOT EXISTS idx_workspace_filters_ws
-        ON workspace_filters(workspace_id, created_at);
+        ON workspace_filters(workspace_id, sort_key, created_at);
 
     DROP TABLE IF EXISTS todoist_import_map;
 ";
@@ -197,6 +198,29 @@ pub(crate) fn init_sqlite_schema(conn: &Connection) -> Result<(), rusqlite::Erro
             return Err(e);
         }
         conn.execute_batch("PRAGMA user_version = 2; COMMIT;")?;
+    }
+
+    if current_version < 3 {
+        conn.execute_batch("BEGIN IMMEDIATE;")?;
+        let res = (|| -> Result<(), rusqlite::Error> {
+            add_column_if_missing(
+                conn,
+                "workspace_filters",
+                "sort_key",
+                "TEXT NOT NULL DEFAULT ''",
+            )?;
+            conn.execute_batch(
+                "DROP INDEX IF EXISTS idx_workspace_filters_ws;
+                 CREATE INDEX IF NOT EXISTS idx_workspace_filters_ws
+                     ON workspace_filters(workspace_id, sort_key, created_at);",
+            )?;
+            Ok(())
+        })();
+        if let Err(e) = res {
+            let _ = conn.execute_batch("ROLLBACK;");
+            return Err(e);
+        }
+        conn.execute_batch("PRAGMA user_version = 3; COMMIT;")?;
     }
 
     Ok(())
@@ -787,10 +811,10 @@ pub(crate) fn list_saved_filters(
     workspace_id: Uuid,
 ) -> Result<Vec<SavedFilterView>, SdkError> {
     let mut stmt = conn.prepare(
-        "SELECT id, workspace_id, name, query, color, created_at, updated_at
+        "SELECT id, workspace_id, name, query, color, sort_key, created_at, updated_at
          FROM workspace_filters
          WHERE workspace_id = ?1
-         ORDER BY created_at ASC, name ASC",
+         ORDER BY sort_key ASC, created_at ASC, name ASC",
     )?;
     let rows = stmt
         .query_map(params![workspace_id.to_string()], |row| {
@@ -800,13 +824,30 @@ pub(crate) fn list_saved_filters(
                 name: row.get(2)?,
                 query: row.get(3)?,
                 color: row.get(4)?,
+                sort_key: row.get(5)?,
                 task_count: 0,
-                created_at: row.get(5)?,
-                updated_at: row.get(6)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
+}
+
+pub(crate) fn get_last_saved_filter_sort_key(
+    conn: &Connection,
+    workspace_id: &str,
+) -> Result<Option<String>, SdkError> {
+    let key = conn
+        .query_row(
+            "SELECT sort_key FROM workspace_filters
+             WHERE workspace_id = ?1 AND sort_key != ''
+             ORDER BY sort_key DESC LIMIT 1",
+            params![workspace_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(key)
 }
 
 pub(crate) fn insert_saved_filter(
@@ -814,14 +855,15 @@ pub(crate) fn insert_saved_filter(
     filter: &SavedFilterView,
 ) -> Result<(), SdkError> {
     conn.execute(
-        "INSERT INTO workspace_filters (id, workspace_id, name, query, color, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO workspace_filters (id, workspace_id, name, query, color, sort_key, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             filter.id,
             filter.workspace_id,
             filter.name,
             filter.query,
             filter.color,
+            filter.sort_key,
             filter.created_at,
             filter.updated_at,
         ],
@@ -836,11 +878,12 @@ pub(crate) fn update_saved_filter_row(
     name: Option<&str>,
     query: Option<&str>,
     color: Option<Option<&str>>,
+    sort_key: Option<&str>,
     updated_at: &str,
 ) -> Result<SavedFilterView, SdkError> {
     let mut existing: SavedFilterView = conn
         .query_row(
-            "SELECT id, workspace_id, name, query, color, created_at, updated_at
+            "SELECT id, workspace_id, name, query, color, sort_key, created_at, updated_at
              FROM workspace_filters
              WHERE id = ?1 AND workspace_id = ?2",
             params![filter_id, workspace_id],
@@ -851,9 +894,10 @@ pub(crate) fn update_saved_filter_row(
                     name: row.get(2)?,
                     query: row.get(3)?,
                     color: row.get(4)?,
+                    sort_key: row.get(5)?,
                     task_count: 0,
-                    created_at: row.get(5)?,
-                    updated_at: row.get(6)?,
+                    created_at: row.get(6)?,
+                    updated_at: row.get(7)?,
                 })
             },
         )
@@ -869,16 +913,20 @@ pub(crate) fn update_saved_filter_row(
     if let Some(c) = color {
         existing.color = c.map(str::to_string);
     }
+    if let Some(sk) = sort_key {
+        existing.sort_key = sk.to_string();
+    }
     existing.updated_at = updated_at.to_string();
 
     conn.execute(
         "UPDATE workspace_filters
-         SET name = ?1, query = ?2, color = ?3, updated_at = ?4
-         WHERE id = ?5 AND workspace_id = ?6",
+         SET name = ?1, query = ?2, color = ?3, sort_key = ?4, updated_at = ?5
+         WHERE id = ?6 AND workspace_id = ?7",
         params![
             existing.name,
             existing.query,
             existing.color,
+            existing.sort_key,
             existing.updated_at,
             existing.id,
             existing.workspace_id,

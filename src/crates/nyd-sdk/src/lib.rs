@@ -144,6 +144,22 @@ mod tests {
             )
             .unwrap();
         assert_eq!(client.list_saved_filters(ws_id.clone()).unwrap().len(), 1);
+        let saved2 = client
+            .create_saved_filter(
+                ws_id.clone(),
+                "Second Filter".into(),
+                "p2".into(),
+                None,
+            )
+            .unwrap();
+        let new_sk = nyd_core::fractional_index_between(None, Some(&saved.sort_key)).unwrap();
+        client
+            .reorder_saved_filter(ws_id.clone(), saved2.id.clone(), new_sk)
+            .unwrap();
+        let ordered_filters = client.list_saved_filters(ws_id.clone()).unwrap();
+        assert_eq!(ordered_filters[0].id, saved2.id);
+        assert_eq!(ordered_filters[1].id, saved.id);
+        assert!(client.delete_saved_filter(ws_id.clone(), saved2.id).unwrap());
         let from_saved = client.filter_tasks(ws_id.clone(), saved.query).unwrap();
         assert_eq!(from_saved.len(), 1);
         assert_eq!(from_saved[0].id, t1.id);
@@ -214,7 +230,7 @@ mod tests {
 
         let conn = rusqlite::Connection::open(&db_path).unwrap();
         let ver: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(ver, 2);
+        assert_eq!(ver, 3);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

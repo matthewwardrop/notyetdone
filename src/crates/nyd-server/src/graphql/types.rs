@@ -1016,6 +1016,7 @@ impl GqlWorkspaceMutation {
         name: String,
         query: String,
         color: Option<String>,
+        sort_key: Option<String>,
     ) -> async_graphql::Result<GqlSavedFilter> {
         let state = ctx.data::<AppState>()?;
         let actor_id = *ctx.data::<Uuid>()?;
@@ -1025,6 +1026,7 @@ impl GqlWorkspaceMutation {
             &name,
             &query,
             color.as_deref(),
+            sort_key.as_deref(),
         )?)
     }
 
@@ -1035,6 +1037,7 @@ impl GqlWorkspaceMutation {
         name: Option<String>,
         query: Option<String>,
         color: Option<String>,
+        sort_key: Option<String>,
     ) -> async_graphql::Result<GqlSavedFilter> {
         let state = ctx.data::<AppState>()?;
         let actor_id = *ctx.data::<Uuid>()?;
@@ -1046,6 +1049,7 @@ impl GqlWorkspaceMutation {
             name.as_deref(),
             query.as_deref(),
             color.as_deref(),
+            sort_key.as_deref(),
         )?)
     }
 

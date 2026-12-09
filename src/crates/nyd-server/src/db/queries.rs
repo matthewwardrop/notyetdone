@@ -937,8 +937,25 @@ pub fn list_workspace_filters(conn: &mut DbConn, ws_id: &str) -> Result<Vec<Work
     with_conn!(conn, c => {
         workspace_filters::table
             .filter(workspace_filters::workspace_id.eq(ws_id))
-            .order_by((workspace_filters::created_at.asc(), workspace_filters::name.asc()))
+            .order_by((
+                workspace_filters::sort_key.asc(),
+                workspace_filters::created_at.asc(),
+                workspace_filters::name.asc(),
+            ))
             .load::<WorkspaceFilterRow>(c)
+            .map_err(Into::into)
+    })
+}
+
+pub fn get_last_filter_sort_key(conn: &mut DbConn, ws_id: &str) -> Result<Option<String>, ServerError> {
+    with_conn!(conn, c => {
+        workspace_filters::table
+            .filter(workspace_filters::workspace_id.eq(ws_id))
+            .filter(workspace_filters::sort_key.ne(""))
+            .order_by(workspace_filters::sort_key.desc())
+            .select(workspace_filters::sort_key)
+            .first::<String>(c)
+            .optional()
             .map_err(Into::into)
     })
 }
@@ -974,6 +991,7 @@ pub fn update_workspace_filter_row(
     name: &str,
     query: &str,
     color: Option<&str>,
+    sort_key: &str,
     updated_at: &str,
 ) -> Result<usize, ServerError> {
     with_conn!(conn, c => {
@@ -986,6 +1004,7 @@ pub fn update_workspace_filter_row(
             workspace_filters::name.eq(name),
             workspace_filters::query.eq(query),
             workspace_filters::color.eq(color),
+            workspace_filters::sort_key.eq(sort_key),
             workspace_filters::updated_at.eq(updated_at),
         ))
         .execute(c)

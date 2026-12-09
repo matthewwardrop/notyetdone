@@ -260,6 +260,8 @@ pub struct GqlSavedFilter {
     pub query: String,
     pub color: Option<String>,
     #[serde(default)]
+    pub sort_key: String,
+    #[serde(default)]
     pub task_count: i64,
     pub created_at: String,
     pub updated_at: String,

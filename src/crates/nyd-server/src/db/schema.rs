@@ -137,6 +137,7 @@ diesel::table! {
         name -> Text,
         query -> Text,
         color -> Nullable<Text>,
+        sort_key -> Text,
         created_at -> Text,
         updated_at -> Text,
     }

@@ -491,6 +491,7 @@ pub struct RestCreateFilterBody {
     pub name: String,
     pub query: String,
     pub color: Option<String>,
+    pub sort_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -498,6 +499,7 @@ pub struct RestPatchFilterBody {
     pub name: Option<String>,
     pub query: Option<String>,
     pub color: Option<String>,
+    pub sort_key: Option<String>,
 }
 
 pub async fn rest_list_filters(
@@ -523,6 +525,7 @@ pub async fn rest_create_filter(
         &body.name,
         &body.query,
         body.color.as_deref(),
+        body.sort_key.as_deref(),
     )?;
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -541,6 +544,7 @@ pub async fn rest_patch_filter(
         body.name.as_deref(),
         body.query.as_deref(),
         body.color.as_deref(),
+        body.sort_key.as_deref(),
     )?;
     Ok(Json(updated))
 }

@@ -13,7 +13,8 @@ use uuid::Uuid;
 use crate::error::SdkError;
 use crate::sqlite::{
     self, advance_workspace_seq, deadline_from_view, delete_saved_filter_row, due_from_view,
-    duration_from_view, init_sqlite_schema, insert_saved_filter, list_saved_filters,
+    duration_from_view, get_last_saved_filter_sort_key, init_sqlite_schema, insert_saved_filter,
+    list_saved_filters,
     load_tasks_by_ids, load_local_document_bytes, load_project_view, load_task_sort_key,
     load_task_view, load_workspace_projects, parse_opt_uuid, parse_uuid, project_single_task,
     reproject_workspace_projects, save_local_document, update_saved_filter_row,
@@ -763,6 +764,8 @@ impl NydClient {
             return Err(SdkError::InvalidInput("filter name cannot be empty".into()));
         }
         parse_filter(&query)?;
+        let last_key = get_last_saved_filter_sort_key(&guard.conn, &ws_id.to_string())?;
+        let sort_key = fractional_index_between(last_key.as_deref(), None)?;
         let now = Utc::now().to_rfc3339();
         let mut view = SavedFilterView {
             id: Uuid::new_v4().to_string(),
@@ -770,6 +773,7 @@ impl NydClient {
             name: trimmed_name.to_string(),
             query: query.trim().to_string(),
             color,
+            sort_key,
             task_count: 0,
             created_at: now.clone(),
             updated_at: now,
@@ -801,6 +805,31 @@ impl NydClient {
             name.as_deref().map(str::trim),
             query.as_deref().map(str::trim),
             color.as_deref().map(Some),
+            None,
+            &now,
+        )?;
+        Self::populate_filter_counts(&guard.conn, ws_id, std::slice::from_mut(&mut view))?;
+        Ok(view)
+    }
+
+    pub fn reorder_saved_filter(
+        &self,
+        workspace_id: String,
+        filter_id: String,
+        sort_key: String,
+    ) -> Result<SavedFilterView, SdkError> {
+        let guard = self.inner.lock().unwrap();
+        let ws_id = parse_uuid(&workspace_id)?;
+        let fid = parse_uuid(&filter_id)?;
+        let now = Utc::now().to_rfc3339();
+        let mut view = update_saved_filter_row(
+            &guard.conn,
+            &ws_id.to_string(),
+            &fid.to_string(),
+            None,
+            None,
+            None,
+            Some(sort_key.trim()),
             &now,
         )?;
         Self::populate_filter_counts(&guard.conn, ws_id, std::slice::from_mut(&mut view))?;

@@ -1636,11 +1636,12 @@ impl<'a> nyd_core::dto::SyncEntityStore for ServerWorkspaceStore<'a> {
                     Some(name),
                     Some(query),
                     color,
+                    None,
                 )
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
         } else {
             self.store
-                .create_workspace_filter(self.actor_id, ws_uuid, name, query, color)
+                .create_workspace_filter(self.actor_id, ws_uuid, name, query, color, None)
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
         }
         Ok(())

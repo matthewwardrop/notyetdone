@@ -85,6 +85,7 @@ impl ServerStore {
                 name: r.name,
                 query: r.query,
                 color: r.color,
+                sort_key: r.sort_key,
                 task_count,
                 created_at: r.created_at,
                 updated_at: r.updated_at,
@@ -155,6 +156,7 @@ impl ServerStore {
         name: &str,
         query: &str,
         color: Option<&str>,
+        sort_key: Option<&str>,
     ) -> Result<GqlSavedFilter, ServerError> {
         let mut conn = self.conn()?;
         let role = get_member_role_tx(&mut conn, ws_id, actor_id)?;
@@ -169,6 +171,14 @@ impl ServerStore {
         nyd_core::parse_filter(clean_query)
             .map_err(|e| ServerError::BadRequest(format!("invalid filter query: {e}")))?;
 
+        let next_sort_key = match sort_key.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(sk) => sk.to_string(),
+            None => {
+                let last_key = db::get_last_filter_sort_key(&mut conn, &ws_id.to_string())?;
+                nyd_core::fractional_index_between(last_key.as_deref(), None)?
+            }
+        };
+
         let now = chrono::Utc::now().to_rfc3339();
         let row = db::WorkspaceFilterRow {
             id: Uuid::new_v4().to_string(),
@@ -176,6 +186,7 @@ impl ServerStore {
             name: clean_name.to_string(),
             query: clean_query.to_string(),
             color: color.map(|s| s.to_string()),
+            sort_key: next_sort_key,
             created_at: now.clone(),
             updated_at: now,
         };
@@ -188,6 +199,7 @@ impl ServerStore {
             name: row.name,
             query: row.query,
             color: row.color,
+            sort_key: row.sort_key,
             task_count,
             created_at: row.created_at,
             updated_at: row.updated_at,
@@ -202,6 +214,7 @@ impl ServerStore {
         name: Option<&str>,
         query: Option<&str>,
         color: Option<&str>,
+        sort_key: Option<&str>,
     ) -> Result<GqlSavedFilter, ServerError> {
         let mut conn = self.conn()?;
         let role = get_member_role_tx(&mut conn, ws_id, actor_id)?;
@@ -226,6 +239,11 @@ impl ServerStore {
             None => existing.query,
         };
         let next_color = color.map(|s| s.to_string()).or(existing.color);
+        let next_sort_key = sort_key
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or(existing.sort_key);
         let now = chrono::Utc::now().to_rfc3339();
 
         db::update_workspace_filter_row(
@@ -235,6 +253,7 @@ impl ServerStore {
             &next_name,
             &next_query,
             next_color.as_deref(),
+            &next_sort_key,
             &now,
         )?;
         drop(conn);
@@ -246,6 +265,7 @@ impl ServerStore {
             name: next_name,
             query: next_query,
             color: next_color,
+            sort_key: next_sort_key,
             task_count,
             created_at: existing.created_at,
             updated_at: now,

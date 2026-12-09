@@ -61,6 +61,7 @@ export function Sidebar({
   viewCounts = {},
   onAddFilter,
   onFilterContextMenu,
+  onReorderFilter,
   onAddLabel,
   onLabelContextMenu,
   onOpenAddTaskModal,
@@ -369,6 +370,13 @@ export function Sidebar({
             ) : (
               workspaceFilters.map((flt) => {
                 const viewKey = `filter:${flt.id}`;
+                const isDragging = draggedItem?.type === 'filter' && draggedItem?.id === flt.id;
+                const isDragOver = dragOverTarget?.type === 'filter' && dragOverTarget?.id === flt.id;
+                const dragClass = isDragOver
+                  ? dragOverTarget.position === 'top'
+                    ? 'drag-over-top'
+                    : 'drag-over-bottom'
+                  : '';
                 return (
                   <SidebarNavItem
                     key={flt.id}
@@ -377,12 +385,65 @@ export function Sidebar({
                     count={flt.taskCount ?? 0}
                     showZeroCount={true}
                     isActive={currentView === viewKey}
-                    onClick={() => handleNavigate(viewKey)}
+                    className={`${isDragging ? 'is-dragging' : ''} ${dragClass}`.trim()}
+                    data-drag-filter-id={flt.id}
+                    draggable={canEditWorkspace}
+                    onClick={() => {
+                      if (touchJustDraggedRef.current) return;
+                      handleNavigate(viewKey);
+                    }}
                     onContextMenu={(e) => {
                       if (!canEditWorkspace || !onFilterContextMenu) return;
                       e.preventDefault();
                       e.stopPropagation();
                       onFilterContextMenu({ filter: flt, x: e.clientX, y: e.clientY });
+                    }}
+                    onTouchStart={(e) => {
+                      if (!canEditWorkspace) return;
+                      handleTouchStart(e, { type: 'filter', id: flt.id });
+                    }}
+                    onTouchEnd={handleTouchEndClean}
+                    onDragStart={(e) => {
+                      if (!canEditWorkspace) return;
+                      e.stopPropagation();
+                      e.dataTransfer.setData('text/plain', flt.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      setTimeout(() => {
+                        setDraggedItem({ type: 'filter', id: flt.id });
+                      }, 0);
+                    }}
+                    onDragOver={(e) => {
+                      if (!canEditWorkspace) return;
+                      if (draggedItem?.type === 'filter' && draggedItem.id !== flt.id) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.dataTransfer.dropEffect = 'move';
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const pos = e.clientY - rect.top < rect.height * 0.5 ? 'top' : 'bottom';
+                        if (
+                          dragOverTarget?.type !== 'filter' ||
+                          dragOverTarget?.id !== flt.id ||
+                          dragOverTarget?.position !== pos
+                        ) {
+                          setDragOverTarget({ type: 'filter', id: flt.id, position: pos });
+                        }
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (!canEditWorkspace) return;
+                      if (draggedItem?.type === 'filter' && draggedItem.id !== flt.id) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const pos = e.clientY - rect.top < rect.height * 0.5 ? 'top' : 'bottom';
+                        onReorderFilter?.(draggedItem.id, flt.id, pos);
+                        setDraggedItem(null);
+                        setDragOverTarget(null);
+                      }
+                    }}
+                    onDragEnd={() => {
+                      setDraggedItem(null);
+                      setDragOverTarget(null);
                     }}
                     title={flt.query}
                   />

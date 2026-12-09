@@ -165,6 +165,7 @@ pub struct WorkspaceFilterRow {
     pub name: String,
     pub query: String,
     pub color: Option<String>,
+    pub sort_key: String,
     pub created_at: String,
     pub updated_at: String,
 }

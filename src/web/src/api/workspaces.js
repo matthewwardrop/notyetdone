@@ -82,6 +82,7 @@ export function attachMethods(NydApiClient) {
             name
             query
             color
+            sortKey
             taskCount
             createdAt
             updatedAt
