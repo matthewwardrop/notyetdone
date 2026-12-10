@@ -34,6 +34,7 @@ pub struct TaskState {
 
     pub start_date: Option<String>,
     pub due: Option<TaskDue>,
+    pub recurrence: Option<crate::recurrence::RecurrenceRule>,
     pub deadline: Option<TaskDeadline>,
     pub duration: Option<TaskDuration>,
     pub completed_at: Option<String>,
@@ -107,6 +108,7 @@ impl TaskDocument {
 
         doc.put(ROOT, "start_date", ScalarValue::Null)?;
         doc.put(ROOT, "due", ScalarValue::Null)?;
+        doc.put(ROOT, "recurrence", ScalarValue::Null)?;
         doc.put(ROOT, "deadline", ScalarValue::Null)?;
         doc.put(ROOT, "duration", ScalarValue::Null)?;
         doc.put(ROOT, "completed_at", ScalarValue::Null)?;
@@ -295,7 +297,7 @@ impl TaskDocument {
         Ok(())
     }
 
-    /// Completes a task. If the task is configured as recurring (`due.is_recurring == true`),
+    /// Completes a task. If the task has a recurrence rule (`recurrence`),
     /// calculates the next occurrence and reschedules the task in place (advancing `due.date`/`due.datetime`,
     /// maintaining `is_completed = false`, `status = TaskStatus::Todo`, recording `last_completed_at`,
     /// and assigning or maintaining `recurrence_id`).
@@ -306,93 +308,90 @@ impl TaskDocument {
         now_iso: &str,
     ) -> Result<TaskCompletionResult, CoreError> {
         let current_due = read_task_due(&self.doc)?;
+        let current_recurrence = read_task_recurrence(&self.doc)?;
         let current_deadline = read_task_deadline(&self.doc)?;
-        if let Some(due) = current_due {
-            if due.is_recurring {
-                if let Some(next_due) = crate::recurrence::calculate_next_occurrence(&due, now_iso) {
-                    // Read current task state to create the completed archive copy
-                    let st = self.state()?;
-                    let rec_id = get_optional_uuid(&self.doc, &ROOT, "recurrence_id")?
-                        .unwrap_or_else(Uuid::new_v4);
-                    self.doc.put(ROOT, "recurrence_id", rec_id.to_string())?;
+        if let (Some(due), Some(rule)) = (current_due, current_recurrence) {
+            if let Some(next_due) = crate::recurrence::calculate_next_occurrence(&due, &rule, now_iso) {
+                // Read current task state to create the completed archive copy
+                let st = self.state()?;
+                let rec_id = get_optional_uuid(&self.doc, &ROOT, "recurrence_id")?
+                    .unwrap_or_else(Uuid::new_v4);
+                self.doc.put(ROOT, "recurrence_id", rec_id.to_string())?;
 
-                    // Build the completed archive copy snapshot
-                    let copy_id = Uuid::new_v4();
-                    let mut copy_doc = TaskDocument::new(
-                        copy_id,
-                        st.workspace_id,
-                        &st.title,
-                        &st.description,
-                        &st.sort_key,
-                        &st.created_at,
-                    )?;
-                    copy_doc.set_project_id(st.project_id, now_iso)?;
-                    copy_doc.set_section_id(st.section_id, now_iso)?;
-                    copy_doc.set_parent_task_id(st.parent_task_id, now_iso)?;
-                    copy_doc.set_priority(st.priority, now_iso)?;
+                // Build the completed archive copy snapshot
+                let copy_id = Uuid::new_v4();
+                let mut copy_doc = TaskDocument::new(
+                    copy_id,
+                    st.workspace_id,
+                    &st.title,
+                    &st.description,
+                    &st.sort_key,
+                    &st.created_at,
+                )?;
+                copy_doc.set_project_id(st.project_id, now_iso)?;
+                copy_doc.set_section_id(st.section_id, now_iso)?;
+                copy_doc.set_parent_task_id(st.parent_task_id, now_iso)?;
+                copy_doc.set_priority(st.priority, now_iso)?;
 
-                    let mut orig_due = due.clone();
-                    orig_due.is_recurring = false;
-                    copy_doc.set_due(Some(&orig_due), now_iso)?;
-                    if let Some(dl) = &current_deadline {
-                        copy_doc.set_deadline(Some(dl), now_iso)?;
-                    }
-                    if let Some(dur) = &st.duration {
-                        copy_doc.set_duration(Some(dur), now_iso)?;
-                    }
-                    copy_doc.set_recurrence_id(Some(rec_id), now_iso)?;
+                copy_doc.set_due(Some(&due), now_iso)?;
+                if let Some(dl) = &current_deadline {
+                    copy_doc.set_deadline(Some(dl), now_iso)?;
+                }
+                if let Some(dur) = &st.duration {
+                    copy_doc.set_duration(Some(dur), now_iso)?;
+                }
+                copy_doc.set_recurrence_id(Some(rec_id), now_iso)?;
 
-                    for tag in &st.tags {
-                        copy_doc.add_tag(*tag, now_iso)?;
-                    }
-                    for label in &st.labels {
-                        copy_doc.add_label(label, now_iso)?;
-                    }
-                    for assignee in &st.assignees {
-                        copy_doc.add_assignee(*assignee, now_iso)?;
-                    }
-                    if let Some(primary) = st.assignee_id {
-                        copy_doc.set_assignment(Some(primary), st.assigner_id, now_iso)?;
-                    }
-                    copy_doc.set_status(TaskStatus::Done, Some(now_iso), now_iso)?;
-                    copy_doc.set_completed(true, completed_by_id, now_iso)?;
+                for tag in &st.tags {
+                    copy_doc.add_tag(*tag, now_iso)?;
+                }
+                for label in &st.labels {
+                    copy_doc.add_label(label, now_iso)?;
+                }
+                for assignee in &st.assignees {
+                    copy_doc.add_assignee(*assignee, now_iso)?;
+                }
+                if let Some(primary) = st.assignee_id {
+                    copy_doc.set_assignment(Some(primary), st.assigner_id, now_iso)?;
+                }
+                copy_doc.set_status(TaskStatus::Done, Some(now_iso), now_iso)?;
+                copy_doc.set_completed(true, completed_by_id, now_iso)?;
 
-                    // Advance active task to next occurrence
-                    self.set_due(Some(&next_due), now_iso)?;
+                // Advance active task to next occurrence
+                self.set_due(Some(&next_due), now_iso)?;
 
-                    // If task had a deadline, maintain relative difference between due date and deadline
-                    let next_deadline = if let Some(deadline) = current_deadline {
-                        if let (Some(orig_due_date), Some(orig_deadline_date), Some(next_due_date)) = (
-                            crate::recurrence::parse_date_string(&due.date),
-                            crate::recurrence::parse_date_string(&deadline.date),
-                            crate::recurrence::parse_date_string(&next_due.date),
-                        ) {
-                            let diff_days = (orig_deadline_date - orig_due_date).num_days();
-                            let next_deadline_date = next_due_date + chrono::Duration::days(diff_days);
-                            let updated_deadline = TaskDeadline {
-                                date: next_deadline_date.format("%Y-%m-%d").to_string(),
-                                lang: deadline.lang,
-                            };
-                            self.set_deadline(Some(&updated_deadline), now_iso)?;
-                            Some(updated_deadline)
-                        } else {
-                            None
-                        }
+                // If task had a deadline, maintain relative difference between due date and deadline
+                let next_deadline = if let Some(deadline) = current_deadline {
+                    if let (Some(orig_due_date), Some(orig_deadline_date), Some(next_due_date)) = (
+                        crate::recurrence::parse_date_string(&due.date),
+                        crate::recurrence::parse_date_string(&deadline.date),
+                        crate::recurrence::parse_date_string(&next_due.date),
+                    ) {
+                        let diff_days = (orig_deadline_date - orig_due_date).num_days();
+                        let next_deadline_date = next_due_date + chrono::Duration::days(diff_days);
+                        let updated_deadline = TaskDeadline {
+                            date: next_deadline_date.format("%Y-%m-%d").to_string(),
+                            lang: deadline.lang,
+                        };
+                        self.set_deadline(Some(&updated_deadline), now_iso)?;
+                        Some(updated_deadline)
                     } else {
                         None
-                    };
+                    }
+                } else {
+                    None
+                };
 
-                    self.doc.put(ROOT, "status", TaskStatus::Todo.as_str())?;
-                    self.doc.put(ROOT, "is_completed", false)?;
-                    self.doc.put(ROOT, "last_completed_at", now_iso)?;
-                    self.doc.put(ROOT, "updated_at", now_iso)?;
+                self.doc.put(ROOT, "status", TaskStatus::Todo.as_str())?;
+                self.doc.put(ROOT, "is_completed", false)?;
+                self.doc.put(ROOT, "last_completed_at", now_iso)?;
+                self.doc.put(ROOT, "updated_at", now_iso)?;
 
-                    return Ok(TaskCompletionResult::Rescheduled {
-                        next_due,
-                        next_deadline,
-                        completed_copy: Some(Box::new(copy_doc)),
-                    });
-                }
+                return Ok(TaskCompletionResult::Rescheduled {
+                    next_due,
+                    next_deadline,
+                    completed_copy: Some(Box::new(copy_doc)),
+                });
             }
         }
 
@@ -495,12 +494,27 @@ impl TaskDocument {
                 self.doc.put(&due_obj, "date", d.date.as_str())?;
                 put_optional_str(&mut self.doc, &due_obj, "datetime", d.datetime.as_deref())?;
                 put_optional_str(&mut self.doc, &due_obj, "timezone", d.timezone.as_deref())?;
-                put_optional_str(&mut self.doc, &due_obj, "string", d.string.as_deref())?;
-                put_optional_str(&mut self.doc, &due_obj, "lang", d.lang.as_deref())?;
-                self.doc.put(&due_obj, "is_recurring", d.is_recurring)?;
             }
             None => {
                 self.doc.put(ROOT, "due", ScalarValue::Null)?;
+            }
+        }
+        self.doc.put(ROOT, "updated_at", now_iso)?;
+        Ok(())
+    }
+
+    /// Sets the recurrence rule as a JSON blob under `recurrence`.
+    pub fn set_recurrence(
+        &mut self,
+        recurrence: Option<&crate::recurrence::RecurrenceRule>,
+        now_iso: &str,
+    ) -> Result<(), CoreError> {
+        match recurrence {
+            Some(rule) => {
+                self.doc.put(ROOT, "recurrence", rule.to_json())?;
+            }
+            None => {
+                self.doc.put(ROOT, "recurrence", ScalarValue::Null)?;
             }
         }
         self.doc.put(ROOT, "updated_at", now_iso)?;
@@ -579,9 +593,6 @@ impl TaskDocument {
                         date: d.to_string(),
                         datetime: None,
                         timezone: None,
-                        string: None,
-                        lang: None,
-                        is_recurring: false,
                     },
                 };
                 self.set_due(Some(&updated), now_iso)?;
@@ -800,6 +811,7 @@ impl TaskDocument {
 
         let start_date = get_string(&self.doc, &ROOT, "start_date")?;
         let due = read_task_due(&self.doc)?;
+        let recurrence = read_task_recurrence(&self.doc)?;
         let deadline = read_task_deadline(&self.doc)?;
         let duration = read_task_duration(&self.doc)?;
         let completed_at = get_string(&self.doc, &ROOT, "completed_at")?;
@@ -837,6 +849,7 @@ impl TaskDocument {
             completed_by_id,
             start_date,
             due,
+            recurrence,
             deadline,
             duration,
             completed_at,

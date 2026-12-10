@@ -1,17 +1,37 @@
 import React, { useState } from 'react';
 import { Modal } from './Modal';
-
 import { IsoDateInput } from './IsoDateInput';
+import { formatRecurrenceRule } from '../recurrence';
 
 const WEEKDAYS = [
-  { key: 'mon', label: 'M', title: 'Monday' },
-  { key: 'tue', label: 'T', title: 'Tuesday' },
-  { key: 'wed', label: 'W', title: 'Wednesday' },
-  { key: 'thu', label: 'T', title: 'Thursday' },
-  { key: 'fri', label: 'F', title: 'Friday' },
-  { key: 'sat', label: 'S', title: 'Saturday' },
-  { key: 'sun', label: 'S', title: 'Sunday' },
+  { key: 'Mon', label: 'M', title: 'Monday' },
+  { key: 'Tue', label: 'T', title: 'Tuesday' },
+  { key: 'Wed', label: 'W', title: 'Wednesday' },
+  { key: 'Thu', label: 'T', title: 'Thursday' },
+  { key: 'Fri', label: 'F', title: 'Friday' },
+  { key: 'Sat', label: 'S', title: 'Saturday' },
+  { key: 'Sun', label: 'S', title: 'Sunday' },
 ];
+
+const WEEKDAY_FULL_MAP = {
+  Mon: 'monday',
+  Tue: 'tuesday',
+  Wed: 'wednesday',
+  Thu: 'thursday',
+  Fri: 'friday',
+  Sat: 'saturday',
+  Sun: 'sunday',
+};
+
+const FULL_TO_WEEKDAY = {
+  monday: 'Mon',
+  tuesday: 'Tue',
+  wednesday: 'Wed',
+  thursday: 'Thu',
+  friday: 'Fri',
+  saturday: 'Sat',
+  sunday: 'Sun',
+};
 
 function getDaySuffix(n) {
   if (n >= 11 && n <= 13) return 'th';
@@ -27,119 +47,89 @@ function getDaySuffix(n) {
   }
 }
 
-function parseExistingRule(ruleStr, defaultDateStr) {
+function configFromRule(rule, defaultDateStr) {
+  const refDate = defaultDateStr ? new Date(defaultDateStr + 'T12:00:00Z') : new Date();
+  const weekdayKeys = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const initial = {
     interval: 1,
     unit: 'weeks',
-    weekdays: ['mon'],
+    weekdays: [weekdayKeys[refDate.getUTCDay()] || 'Mon'],
     monthOption: 'day_of_month',
-    monthDay: 1,
+    monthDay: refDate.getUTCDate() || 1,
     monthNth: '1st',
     monthWeekday: 'monday',
+    yearMonth: refDate.getUTCMonth() + 1 || 1,
+    yearDay: refDate.getUTCDate() || 1,
     advanceMode: 'strict',
     endMode: 'never',
     untilDate: '',
   };
 
-  const refDate = defaultDateStr ? new Date(defaultDateStr + 'T12:00:00Z') : new Date();
-  const dayOfWeekIndex = refDate.getUTCDay(); // 0 is Sun, 1 is Mon...
-  const weekdayKeys = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-  initial.weekdays = [weekdayKeys[dayOfWeekIndex] || 'mon'];
-  initial.monthDay = refDate.getUTCDate() || 1;
-
-  if (!ruleStr || typeof ruleStr !== 'string') {
+  if (!rule || typeof rule !== 'object' || !rule.type) {
     return initial;
   }
 
-  let s = ruleStr.trim();
-  if (s.includes('!')) {
-    initial.advanceMode = 'relative';
-  }
-
-  // Check until / ending
-  const untilMatch = s.match(/(?:until|ending)\s+([0-9]{4}-[0-9]{2}-[0-9]{2})/i);
-  if (untilMatch) {
+  initial.advanceMode = rule.is_relative ? 'relative' : 'strict';
+  if (rule.until) {
     initial.endMode = 'on_date';
-    initial.untilDate = untilMatch[1];
-    s = s.replace(/(?:until|ending)\s+[0-9]{4}-[0-9]{2}-[0-9]{2}/i, '').trim();
+    initial.untilDate = rule.until;
   }
+  initial.interval = Math.max(1, Number(rule.interval) || 1);
 
-  const lower = s.toLowerCase();
-
-  // Extract interval number
-  const numMatch = lower.match(/every!?\s+(\d+)/);
-  if (numMatch) {
-    initial.interval = Math.max(1, parseInt(numMatch[1], 10) || 1);
-  }
-
-  // Check unit & specifics
-  if (lower.includes('year')) {
-    initial.unit = 'years';
-  } else if (
-    lower.includes('month') ||
-    lower.includes('last day') ||
-    /\b(?:1st|2nd|3rd|4th|last)\b/.test(lower)
-  ) {
-    initial.unit = 'months';
-    if (lower.includes('last day')) {
+  switch (rule.type) {
+    case 'daily':
+      initial.unit = 'days';
+      break;
+    case 'weekdays':
+      initial.unit = 'weeks';
+      initial.weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+      break;
+    case 'weekends':
+      initial.unit = 'weeks';
+      initial.weekdays = ['Sat', 'Sun'];
+      break;
+    case 'weekly':
+      initial.unit = 'weeks';
+      if (Array.isArray(rule.days_of_week) && rule.days_of_week.length > 0) {
+        initial.weekdays = rule.days_of_week;
+      }
+      break;
+    case 'monthly':
+      initial.unit = 'months';
+      initial.monthOption = 'day_of_month';
+      break;
+    case 'monthly_day':
+      initial.unit = 'months';
+      initial.monthOption = 'day_of_month';
+      initial.monthDay = Number(rule.day) || initial.monthDay;
+      break;
+    case 'monthly_last_day':
+      initial.unit = 'months';
       initial.monthOption = 'last_day';
-    } else {
-      const nthMatch = lower.match(
-        /\b(1st|2nd|3rd|4th|last|first|second|third|fourth)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)\b/
-      );
-      if (nthMatch) {
-        initial.monthOption = 'nth_weekday';
-        let nth = nthMatch[1];
-        if (nth === 'first') nth = '1st';
-        if (nth === 'second') nth = '2nd';
-        if (nth === 'third') nth = '3rd';
-        if (nth === 'fourth') nth = '4th';
-        initial.monthNth = nth;
-        let wd = nthMatch[2];
-        if (wd === 'mon') wd = 'monday';
-        if (wd === 'tue') wd = 'tuesday';
-        if (wd === 'wed') wd = 'wednesday';
-        if (wd === 'thu') wd = 'thursday';
-        if (wd === 'fri') wd = 'friday';
-        if (wd === 'sat') wd = 'saturday';
-        if (wd === 'sun') wd = 'sunday';
-        initial.monthWeekday = wd;
-      } else {
-        const dayMatch = lower.match(/\b(\d{1,2})(?:st|nd|rd|th)?\b/);
-        if (dayMatch && !numMatch) {
-          initial.monthOption = 'day_of_month';
-          initial.monthDay = parseInt(dayMatch[1], 10);
-        } else {
-          initial.monthOption = 'day_of_month';
-        }
-      }
-    }
-  } else if (lower.includes('day') && !lower.includes('weekday') && !lower.includes('weekend')) {
-    initial.unit = 'days';
-  } else {
-    // default to weeks
-    initial.unit = 'weeks';
-    if (lower.includes('weekday') || lower.includes('workday')) {
-      initial.weekdays = ['mon', 'tue', 'wed', 'thu', 'fri'];
-    } else if (lower.includes('weekend')) {
-      initial.weekdays = ['sat', 'sun'];
-    } else {
-      const foundDays = [];
-      ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].forEach((d) => {
-        if (new RegExp(`\\b${d}`, 'i').test(lower)) {
-          foundDays.push(d);
-        }
-      });
-      if (foundDays.length > 0) {
-        initial.weekdays = foundDays;
-      }
-    }
+      break;
+    case 'monthly_nth_weekday':
+      initial.unit = 'months';
+      initial.monthOption = 'nth_weekday';
+      initial.monthNth =
+        rule.nth === -1 ? 'last' : `${rule.nth}${getDaySuffix(Number(rule.nth) || 1)}`;
+      initial.monthWeekday = WEEKDAY_FULL_MAP[rule.weekday] || 'monday';
+      break;
+    case 'yearly':
+      initial.unit = 'years';
+      break;
+    case 'yearly_month_day':
+      initial.unit = 'years';
+      initial.yearMonth = Number(rule.month) || initial.yearMonth;
+      initial.yearDay = Number(rule.day) || initial.yearDay;
+      break;
+    default:
+      break;
   }
 
   return initial;
 }
 
-function generateRecurrenceRule(config) {
+function buildRecurrenceRule(config) {
   const {
     interval,
     unit,
@@ -152,69 +142,58 @@ function generateRecurrenceRule(config) {
     endMode,
     untilDate,
   } = config;
-  const prefix = advanceMode === 'relative' ? 'every!' : 'every';
+  const is_relative = advanceMode === 'relative';
   const n = Math.max(1, parseInt(interval, 10) || 1);
-  let base = '';
+  let rule;
 
   if (unit === 'days') {
-    base = n === 1 ? `${prefix} day` : `${prefix} ${n} days`;
+    rule = { type: 'daily', interval: n, is_relative };
   } else if (unit === 'weeks') {
-    const daysList = weekdays && weekdays.length > 0 ? weekdays : ['mon'];
+    const daysList = weekdays && weekdays.length > 0 ? weekdays : ['Mon'];
     const isAllWeekdays =
       daysList.length === 5 &&
-      ['mon', 'tue', 'wed', 'thu', 'fri'].every((d) => daysList.includes(d));
+      ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].every((d) => daysList.includes(d));
     const isAllWeekends =
-      daysList.length === 2 && ['sat', 'sun'].every((d) => daysList.includes(d));
+      daysList.length === 2 && ['Sat', 'Sun'].every((d) => daysList.includes(d));
 
-    if (n === 1) {
-      if (isAllWeekdays) {
-        base = `${prefix} weekday`;
-      } else if (isAllWeekends) {
-        base = `${prefix} weekend`;
-      } else if (daysList.length === 7) {
-        base = `${prefix} day`;
-      } else {
-        base = `${prefix} ${daysList.join(', ')}`;
-      }
+    if (n === 1 && isAllWeekdays) {
+      rule = { type: 'weekdays', is_relative };
+    } else if (n === 1 && isAllWeekends) {
+      rule = { type: 'weekends', is_relative };
+    } else if (n === 1 && daysList.length === 7) {
+      rule = { type: 'daily', interval: 1, is_relative };
     } else {
-      base = `${prefix} ${n} weeks on ${daysList.join(', ')}`;
+      rule = { type: 'weekly', interval: n, days_of_week: daysList, is_relative };
     }
   } else if (unit === 'months') {
     if (monthOption === 'last_day') {
-      base =
-        n === 1
-          ? `${prefix} month on the last day`
-          : `${prefix} ${n} months on the last day`;
+      rule = { type: 'monthly_last_day', interval: n, is_relative };
     } else if (monthOption === 'nth_weekday') {
-      base =
-        n === 1
-          ? `${prefix} ${monthNth} ${monthWeekday}`
-          : `${prefix} ${n} months on the ${monthNth} ${monthWeekday}`;
+      const nth = monthNth === 'last' ? -1 : parseInt(monthNth, 10) || 1;
+      const weekday = FULL_TO_WEEKDAY[monthWeekday] || 'Mon';
+      rule = { type: 'monthly_nth_weekday', interval: n, nth, weekday, is_relative };
     } else {
-      const d = Math.min(31, Math.max(1, parseInt(monthDay, 10) || 1));
-      const suffix = getDaySuffix(d);
-      base =
-        n === 1
-          ? `${prefix} month on the ${d}${suffix}`
-          : `${prefix} ${n} months on the ${d}${suffix}`;
+      const day = Math.min(31, Math.max(1, parseInt(monthDay, 10) || 1));
+      rule = { type: 'monthly_day', interval: n, day, is_relative };
     }
-  } else if (unit === 'years') {
-    base = n === 1 ? `${prefix} year` : `${prefix} ${n} years`;
+  } else {
+    rule = { type: 'yearly', interval: n, is_relative };
   }
 
   if (endMode === 'on_date' && untilDate) {
-    base = `${base} until ${untilDate}`;
+    rule.until = untilDate;
   }
 
-  return base;
+  return rule;
 }
 
 export function CustomRecurrenceModal({ task, onClose, onSave }) {
   const [config, setConfig] = useState(() =>
-    parseExistingRule(task?.due?.string, task?.dueDate)
+    configFromRule(task?.recurrence, task?.dueDate)
   );
 
-  const previewString = generateRecurrenceRule(config);
+  const previewRule = buildRecurrenceRule(config);
+  const previewString = formatRecurrenceRule(previewRule);
 
   const toggleWeekday = (dayKey) => {
     setConfig((prev) => {
@@ -224,7 +203,7 @@ export function CustomRecurrenceModal({ task, onClose, onSave }) {
         if (current.length === 1) return prev;
         return { ...prev, weekdays: current.filter((d) => d !== dayKey) };
       } else {
-        const order = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+        const order = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
         const next = [...current, dayKey].sort(
           (a, b) => order.indexOf(a) - order.indexOf(b)
         );
@@ -235,12 +214,12 @@ export function CustomRecurrenceModal({ task, onClose, onSave }) {
 
   const handleFormSubmit = (e) => {
     e.preventDefault();
-    onSave(task.id, previewString);
+    onSave(task.id, previewRule);
     onClose();
   };
 
   const handleRemove = () => {
-    onSave(task.id, '');
+    onSave(task.id, null);
     onClose();
   };
 
@@ -565,7 +544,7 @@ export function CustomRecurrenceModal({ task, onClose, onSave }) {
 
           {/* Actions */}
           <div className="recurrence-footer">
-            {task?.due?.isRecurring ? (
+            {task?.recurrence ? (
               <button
                 type="button"
                 className="chip-btn"

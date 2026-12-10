@@ -145,9 +145,6 @@ pub async fn handle_task(
                     date: parsed,
                     datetime: None,
                     timezone: None,
-                    string: Some(d.to_string()),
-                    lang: None,
-                    is_recurring: false,
                 }
             });
 
@@ -163,6 +160,7 @@ pub async fn handle_task(
                 priority,
                 due_date: due_view.as_ref().map(|d| d.date.clone()),
                 due: due_view,
+                recurrence: None,
                 deadline: deadline.map(|d| TaskDeadlineView {
                     date: parse_due_date(&d),
                     lang: None,
@@ -234,9 +232,6 @@ pub async fn handle_task(
                     date: parsed,
                     datetime: None,
                     timezone: None,
-                    string: Some(d.to_string()),
-                    lang: None,
-                    is_recurring: false,
                 }
             });
 
@@ -265,6 +260,8 @@ pub async fn handle_task(
                     due_view.as_ref().map(|d| d.date.clone())
                 },
                 due: if clear_due { None } else { due_view },
+                recurrence: None,
+                clear_recurrence: false,
                 deadline: deadline.map(|d| TaskDeadlineView {
                     date: parse_due_date(&d),
                     lang: None,

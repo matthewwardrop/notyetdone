@@ -29,9 +29,6 @@ pub struct TaskDueView {
     pub date: String,
     pub datetime: Option<String>,
     pub timezone: Option<String>,
-    pub string: Option<String>,
-    pub lang: Option<String>,
-    pub is_recurring: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -68,6 +65,7 @@ pub struct TaskView {
     pub start_date: Option<String>,
     pub due_date: Option<String>,
     pub due: Option<TaskDueView>,
+    pub recurrence: Option<String>,
     pub deadline: Option<TaskDeadlineView>,
     pub duration: Option<TaskDurationView>,
     pub completed_at: Option<String>,
@@ -158,9 +156,6 @@ impl From<nyd_core::TaskDueView> for TaskDueView {
             date: v.date,
             datetime: v.datetime,
             timezone: v.timezone,
-            string: v.string,
-            lang: v.lang,
-            is_recurring: v.is_recurring,
         }
     }
 }
@@ -171,9 +166,6 @@ impl From<TaskDueView> for nyd_core::TaskDueView {
             date: v.date,
             datetime: v.datetime,
             timezone: v.timezone,
-            string: v.string,
-            lang: v.lang,
-            is_recurring: v.is_recurring,
         }
     }
 }
@@ -273,6 +265,7 @@ impl From<nyd_core::TaskView> for TaskView {
             start_date: v.start_date,
             due_date: v.due_date,
             due: v.due.map(Into::into),
+            recurrence: v.recurrence.map(|r| r.to_json()),
             deadline: v.deadline.map(Into::into),
             duration: v.duration.map(Into::into),
             completed_at: v.completed_at,
@@ -321,6 +314,9 @@ impl From<TaskView> for nyd_core::TaskView {
             start_date: v.start_date,
             due_date: v.due_date,
             due: v.due.map(Into::into),
+            recurrence: v
+                .recurrence
+                .and_then(|s| nyd_core::RecurrenceRule::from_json(&s).ok()),
             deadline: v.deadline.map(Into::into),
             duration: v.duration.map(Into::into),
             completed_at: v.completed_at,
@@ -453,6 +449,7 @@ pub struct CreateTaskInput {
     pub priority: Option<i16>,
     pub due_date: Option<String>,
     pub due: Option<TaskDueView>,
+    pub recurrence: Option<String>,
     pub deadline: Option<TaskDeadlineView>,
     pub duration: Option<TaskDurationView>,
     pub labels: Vec<String>,
@@ -475,6 +472,7 @@ impl From<nyd_core::CreateTaskInput> for CreateTaskInput {
             priority: v.priority,
             due_date: v.due_date,
             due: v.due.map(Into::into),
+            recurrence: v.recurrence.map(|r| r.to_json()),
             deadline: v.deadline.map(Into::into),
             duration: v.duration.map(Into::into),
             labels: v.labels,
@@ -518,6 +516,8 @@ pub struct UpdateTaskInput {
     pub sort_key: Option<String>,
     pub due_date: Option<String>,
     pub due: Option<TaskDueView>,
+    pub recurrence: Option<String>,
+    pub clear_recurrence: bool,
     pub deadline: Option<TaskDeadlineView>,
     pub duration: Option<TaskDurationView>,
     pub url: Option<String>,
@@ -553,6 +553,8 @@ impl From<nyd_core::UpdateTaskInput> for UpdateTaskInput {
             sort_key: v.sort_key,
             due_date: v.due_date,
             due: v.due.map(Into::into),
+            recurrence: v.recurrence.map(|r| r.to_json()),
+            clear_recurrence: v.clear_recurrence,
             deadline: v.deadline.map(Into::into),
             duration: v.duration.map(Into::into),
             url: v.url,
@@ -609,6 +611,10 @@ impl From<UpdateTaskInput> for nyd_core::UpdateTaskInput {
             sort_key: v.sort_key,
             due_date: v.due_date,
             due: v.due.map(Into::into),
+            recurrence: v
+                .recurrence
+                .and_then(|s| nyd_core::RecurrenceRule::from_json(&s).ok()),
+            clear_recurrence: v.clear_recurrence,
             deadline: v.deadline.map(Into::into),
             duration: v.duration.map(Into::into),
             url: v.url,

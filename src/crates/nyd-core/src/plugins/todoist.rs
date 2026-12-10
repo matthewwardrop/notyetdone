@@ -1146,6 +1146,14 @@ impl Importer for TodoistImporter {
             // Convert Todoist priority (4=Urgent..1=Normal) to NotYetDone priority (1=Urgent..4=Low)
             let nyd_priority = task.priority.map(|p| (5 - p).clamp(1, 4));
 
+            let recurrence_rule = task.due.as_ref().and_then(|d| {
+                if d.is_recurring {
+                    d.string.as_deref().and_then(crate::RecurrenceRule::parse)
+                } else {
+                    None
+                }
+            });
+
             let due_view = task.due.as_ref().and_then(|d| {
                 let d_str = d.date.clone()
                     .or_else(|| d.datetime.as_ref().map(|dt| if dt.len() >= 10 { dt[..10].to_string() } else { dt.clone() }));
@@ -1167,9 +1175,6 @@ impl Importer for TodoistImporter {
                         date: dt,
                         datetime: d.datetime.clone(),
                         timezone,
-                        string: d.string.clone(),
-                        lang: None,
-                        is_recurring: d.is_recurring,
                     }
                 })
             });
@@ -1208,6 +1213,8 @@ impl Importer for TodoistImporter {
                     sort_key: None,
                     due_date: due_view.as_ref().map(|d| d.date.clone()),
                     due: due_view,
+                    recurrence: recurrence_rule.clone(),
+                    clear_recurrence: recurrence_rule.is_none(),
                     deadline: deadline_view,
                     duration: duration_view,
                     foreign_sync_ids: None,
@@ -1244,6 +1251,7 @@ impl Importer for TodoistImporter {
                     priority: nyd_priority,
                     due_date: due_view.as_ref().map(|d| d.date.clone()),
                     due: due_view,
+                    recurrence: recurrence_rule,
                     deadline: deadline_view,
                     duration: duration_view,
                     labels: task.labels,
@@ -1370,9 +1378,9 @@ impl Exporter for TodoistExporter {
                 let due = t.due.as_ref().map(|d| TodoistDue {
                     date: Some(d.date.clone()),
                     datetime: d.datetime.clone(),
-                    string: d.string.clone(),
+                    string: t.recurrence.as_ref().map(|r| r.to_display_string()),
                     timezone: d.timezone.clone(),
-                    is_recurring: d.is_recurring,
+                    is_recurring: t.recurrence.is_some(),
                 });
 
                 let deadline = t.deadline.as_ref().map(|dl| TodoistDeadline {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { formatRecurrenceRule } from '../recurrence';
 import {
   InboxIcon,
   TodayCalendarIcon,
@@ -357,7 +358,11 @@ export function TaskContextMenu({
             }}
           >
             <span style={{ fontSize: 13, marginRight: 6 }}>🔁</span>
-            <span>{task.due?.isRecurring ? `Repeat: ${task.due.string || 'Recurring'}` : 'Repeat...'}</span>
+            <span>
+              {task.recurrence
+                ? `Repeat: ${formatRecurrenceRule(task.recurrence) || 'Recurring'}`
+                : 'Repeat...'}
+            </span>
           </button>
         )}
 

@@ -42,6 +42,7 @@ const mapTaskNode = (t) => ({
   sortKey: t.sortKey,
   dueDate: t.dueDate,
   due: t.due || null,
+  recurrence: t.recurrence || null,
   deadline: t.deadline?.date || (typeof t.deadline === 'string' ? t.deadline : null),
   startDate: t.startDate,
   labels: t.labels || [],
@@ -65,6 +66,7 @@ import { LabelContextMenu } from './components/LabelContextMenu';
 
 import { AccountModals } from './components/AccountModals';
 import { CustomRecurrenceModal } from './components/CustomRecurrenceModal';
+import { formatRecurrenceRule } from './recurrence';
 import { ImportModal } from './components/ImportModal';
 import { AddTaskModal } from './components/AddTaskModal';
 
@@ -1782,7 +1784,7 @@ export function App() {
     }
 
     // Optimistic UI update (for non-recurring tasks)
-    if (!task.due?.isRecurring) {
+    if (!task.recurrence) {
       setTasks((prev) =>
         prev.map((t) =>
           t.id === task.id
@@ -1813,6 +1815,7 @@ export function App() {
                     isCompleted: updated.isCompleted,
                     dueDate: updated.dueDate,
                     due: updated.due || null,
+                    recurrence: updated.recurrence !== undefined ? updated.recurrence : t.recurrence,
                     deadline: updated.deadline?.date || null,
                     updatedAt: updated.updatedAt || t.updatedAt,
                   }
@@ -1821,7 +1824,7 @@ export function App() {
           );
         }
       }
-      if (task.due?.isRecurring) {
+      if (task.recurrence) {
         await loadData();
       }
     } catch (err) {
@@ -2124,9 +2127,6 @@ export function App() {
               date: updates.dueDate,
               datetime: updates.dueDatetime || null,
               timezone: updates.dueTimezone || null,
-              string: null,
-              lang: null,
-              isRecurring: false,
             };
           }
         } else if (updates.dueDatetime !== undefined || updates.dueTimezone !== undefined) {
@@ -2142,18 +2142,10 @@ export function App() {
             };
           }
         }
-        if (updates.dueString !== undefined) {
-          const isRec = Boolean(updates.dueString);
-          if (isRec) {
-            next.due = {
-              date: next.dueDate || formatLocalDate(),
-              string: updates.dueString,
-              isRecurring: true,
-            };
-            if (!next.dueDate) next.dueDate = next.due.date;
-          } else {
-            next.due = next.dueDate ? { date: next.dueDate, string: null, isRecurring: false } : null;
-          }
+        if (updates.clearRecurrence) {
+          next.recurrence = null;
+        } else if (updates.recurrence !== undefined) {
+          next.recurrence = updates.recurrence;
         }
         return next;
       })
@@ -2204,40 +2196,46 @@ export function App() {
   };
 
   // Save Custom Recurrence
-  const handleSaveCustomRecurrence = async (taskId, ruleString) => {
+  const handleSaveCustomRecurrence = async (taskId, rule) => {
     if (!canEditWorkspace) return;
-    const isRec = Boolean(ruleString);
+    const isRec = Boolean(rule);
     const targetTask = tasks.find((t) => t.id === taskId);
     if (!targetTask) return;
 
     const defaultDate = targetTask.dueDate || formatLocalDate();
-    const updatedDue = isRec
-      ? {
-          date: defaultDate,
-          string: ruleString,
-          isRecurring: true,
-        }
-      : (targetTask.dueDate ? { date: targetTask.dueDate, string: null, isRecurring: false } : null);
+    const shouldSetDueDate = isRec && !targetTask.dueDate;
 
     setTasks((prev) =>
       prev.map((t) =>
         t.id === taskId
           ? {
               ...t,
-              due: updatedDue,
-              dueDate: isRec ? defaultDate : t.dueDate,
+              recurrence: rule || null,
+              dueDate: shouldSetDueDate ? defaultDate : t.dueDate,
+              due: shouldSetDueDate
+                ? { date: defaultDate, datetime: null, timezone: null }
+                : t.due,
             }
           : t
       )
     );
 
     try {
-      if (backendMode !== 'bridge') {
-        const updated = await client.updateTask(workspaceId, taskId, {
-          dueString: ruleString || '',
-          isRecurring: isRec,
-          dueDate: isRec ? defaultDate : undefined,
+      const payload = isRec
+        ? {
+            recurrence: rule,
+            ...(shouldSetDueDate ? { dueDate: defaultDate } : {}),
+          }
+        : { clearRecurrence: true };
+
+      if (backendMode === 'bridge') {
+        await fetch(`${bridgeUrl}/api/tasks/${taskId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
         });
+      } else {
+        const updated = await client.updateTask(workspaceId, taskId, payload);
         if (updated) {
           setTasks((prev) =>
             prev.map((t) =>
@@ -2246,6 +2244,7 @@ export function App() {
                     ...t,
                     dueDate: updated.dueDate,
                     due: updated.due || null,
+                    recurrence: updated.recurrence !== undefined ? updated.recurrence : t.recurrence,
                   }
                 : t
             )
@@ -4131,8 +4130,9 @@ export function App() {
               const dueValue = task.due?.datetime || task.dueDate;
               const dueColor = getDateUrgencyColor(dueValue, '#058527');
               const dueUrgency = getDateUrgencyTooltip(dueValue, 'due');
-              const dueTitle = task.due?.isRecurring
-                ? `${dueUrgency} • Repeats: ${task.due.string || 'Recurring'}`
+              const recLabel = task.recurrence ? formatRecurrenceRule(task.recurrence) : '';
+              const dueTitle = task.recurrence
+                ? `${dueUrgency} • Repeats: ${recLabel || 'Recurring'}`
                 : dueUrgency || 'Due Date';
               return (
                 <span
@@ -4140,8 +4140,8 @@ export function App() {
                   style={{ color: dueColor }}
                   title={dueTitle}
                 >
-                  {task.due?.isRecurring ? (
-                    <span style={{ fontSize: 11, marginRight: 2 }} title={`Repeats: ${task.due.string || ''}`}>🔁</span>
+                  {task.recurrence ? (
+                    <span style={{ fontSize: 11, marginRight: 2 }} title={`Repeats: ${recLabel}`}>🔁</span>
                   ) : (
                     <TodayCalendarIcon size={12} color={dueColor} />
                   )}

@@ -89,6 +89,7 @@ diesel::table! {
         start_date -> Nullable<Text>,
         due_date -> Nullable<Text>,
         due_json -> Nullable<Text>,
+        recurrence_json -> Nullable<Text>,
         deadline_json -> Nullable<Text>,
         duration_json -> Nullable<Text>,
         completed_at -> Nullable<Text>,

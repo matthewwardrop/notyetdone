@@ -23,9 +23,6 @@ pub struct TaskDueView {
     pub date: String,
     pub datetime: Option<String>,
     pub timezone: Option<String>,
-    pub string: Option<String>,
-    pub lang: Option<String>,
-    pub is_recurring: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +59,7 @@ pub struct TaskView {
     pub start_date: Option<String>,
     pub due_date: Option<String>,
     pub due: Option<TaskDueView>,
+    pub recurrence: Option<crate::recurrence::RecurrenceRule>,
     pub deadline: Option<TaskDeadlineView>,
     pub duration: Option<TaskDurationView>,
     pub completed_at: Option<String>,
@@ -96,6 +94,8 @@ pub struct UpdateTaskInput {
     pub sort_key: Option<String>,
     pub due_date: Option<String>,
     pub due: Option<TaskDueView>,
+    pub recurrence: Option<crate::recurrence::RecurrenceRule>,
+    pub clear_recurrence: bool,
     pub deadline: Option<TaskDeadlineView>,
     pub duration: Option<TaskDurationView>,
     pub url: Option<String>,
@@ -152,6 +152,7 @@ pub struct CreateTaskInput {
     pub priority: Option<i16>,
     pub due_date: Option<String>,
     pub due: Option<TaskDueView>,
+    pub recurrence: Option<crate::recurrence::RecurrenceRule>,
     pub deadline: Option<TaskDeadlineView>,
     pub duration: Option<TaskDurationView>,
     pub labels: Vec<String>,

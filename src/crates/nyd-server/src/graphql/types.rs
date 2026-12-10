@@ -61,9 +61,6 @@ pub struct GqlTaskDue {
     pub date: String,
     pub datetime: Option<String>,
     pub timezone: Option<String>,
-    pub string: Option<String>,
-    pub lang: Option<String>,
-    pub is_recurring: bool,
 }
 
 impl From<TaskDueView> for GqlTaskDue {
@@ -72,9 +69,6 @@ impl From<TaskDueView> for GqlTaskDue {
             date: v.date,
             datetime: v.datetime,
             timezone: v.timezone,
-            string: v.string,
-            lang: v.lang,
-            is_recurring: v.is_recurring,
         }
     }
 }
@@ -313,6 +307,10 @@ impl GqlTask {
         self.inner.due.clone().map(GqlTaskDue::from)
     }
 
+    async fn recurrence(&self) -> Option<async_graphql::Json<nyd_core::RecurrenceRule>> {
+        self.inner.recurrence.clone().map(async_graphql::Json)
+    }
+
     async fn deadline(&self) -> Option<GqlTaskDeadline> {
         self.inner.deadline.clone().map(GqlTaskDeadline::from)
     }
@@ -506,8 +504,9 @@ pub struct GqlUpdateTaskInput {
     pub due_date: Option<String>,
     pub due_datetime: Option<String>,
     pub due_timezone: Option<String>,
-    pub due_string: Option<String>,
-    pub is_recurring: Option<bool>,
+    pub recurrence: Option<async_graphql::Json<nyd_core::RecurrenceRule>>,
+    #[graphql(default)]
+    pub clear_recurrence: bool,
     pub deadline: Option<String>,
 }
 
@@ -778,18 +777,6 @@ impl GqlWorkspaceMutation {
             } else {
                 let existing_task = loaders.tasks.load_one(task_uuid).await.ok().flatten();
                 let base_due = existing_task.and_then(|t| t.due);
-                let is_recurring = input
-                    .is_recurring
-                    .unwrap_or_else(|| base_due.as_ref().map(|d| d.is_recurring).unwrap_or(false));
-                let string = if is_recurring {
-                    input
-                        .due_string
-                        .clone()
-                        .filter(|s| !s.trim().is_empty())
-                        .or_else(|| base_due.as_ref().and_then(|d| d.string.clone()))
-                } else {
-                    None
-                };
                 let datetime = match &input.due_datetime {
                     Some(dt) if dt.trim().is_empty() => None,
                     Some(dt) => Some(dt.trim().to_string()),
@@ -804,30 +791,11 @@ impl GqlWorkspaceMutation {
                     date: due_d.clone(),
                     datetime,
                     timezone,
-                    string,
-                    lang: Some("en".into()),
-                    is_recurring,
                 })
             }
-        } else if input.due_string.is_some()
-            || input.is_recurring.is_some()
-            || input.due_datetime.is_some()
-            || input.due_timezone.is_some()
-        {
+        } else if input.due_datetime.is_some() || input.due_timezone.is_some() {
             let existing_task = loaders.tasks.load_one(task_uuid).await.ok().flatten();
             let base_due = existing_task.and_then(|t| t.due);
-            let is_recurring = input
-                .is_recurring
-                .unwrap_or_else(|| base_due.as_ref().map(|d| d.is_recurring).unwrap_or(false));
-            let string = if is_recurring {
-                input
-                    .due_string
-                    .clone()
-                    .filter(|s| !s.trim().is_empty())
-                    .or_else(|| base_due.as_ref().and_then(|d| d.string.clone()))
-            } else {
-                None
-            };
             let date = base_due
                 .as_ref()
                 .map(|d| d.date.clone())
@@ -846,9 +814,6 @@ impl GqlWorkspaceMutation {
                 date,
                 datetime,
                 timezone,
-                string,
-                lang: Some("en".into()),
-                is_recurring,
             })
         } else {
             None
@@ -875,6 +840,8 @@ impl GqlWorkspaceMutation {
                 sort_key: input.sort_key,
                 due_date: input.due_date,
                 due: due_view,
+                recurrence: input.recurrence.map(|j| j.0),
+                clear_recurrence: input.clear_recurrence,
                 deadline: input.deadline.map(|d| TaskDeadlineView { date: d, lang: None }),
                 ..Default::default()
             },

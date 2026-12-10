@@ -193,7 +193,7 @@ fn cmd_list(store: &ServerStore, sub_args: &[String]) -> Result<(), Box<dyn std:
             _ => "\x1b[90mP4\x1b[0m",
         };
         let due_part = if let Some(due) = t.due {
-            let str_val = due.string.unwrap_or(due.date);
+            let str_val = due.datetime.unwrap_or(due.date);
             format!(" \x1b[35m(due: {})\x1b[0m", str_val)
         } else if let Some(d) = t.due_date {
             format!(" \x1b[35m(due: {})\x1b[0m", d)
@@ -290,12 +290,9 @@ fn cmd_add(store: &ServerStore, sub_args: &[String]) -> Result<(), Box<dyn std::
                 workspace_id: ws_id.to_string(),
                 task_id: created.id.clone(),
                 due: Some(nyd_core::TaskDueView {
-                    date: d.clone(),
-                    string: Some(d),
+                    date: d,
                     datetime: None,
                     timezone: None,
-                    lang: Some("en".into()),
-                    is_recurring: false,
                 }),
                 ..Default::default()
             },

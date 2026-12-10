@@ -884,9 +884,6 @@ fn apply_create_task_in_tx(
             date: due.date.clone(),
             datetime: due.datetime.clone(),
             timezone: due.timezone.clone(),
-            string: due.string.clone(),
-            lang: due.lang.clone(),
-            is_recurring: due.is_recurring,
         };
         doc.set_due(Some(&task_due), &now)?;
     } else if let Some(due) = &input.due_date {
@@ -895,12 +892,12 @@ fn apply_create_task_in_tx(
                 date: due.clone(),
                 datetime: None,
                 timezone: None,
-                string: None,
-                lang: None,
-                is_recurring: false,
             };
             doc.set_due(Some(&task_due), &now)?;
         }
+    }
+    if let Some(rec) = &input.recurrence {
+        doc.set_recurrence(Some(rec), &now)?;
     }
     if let Some(dl) = &input.deadline {
         if !dl.date.trim().is_empty() {
@@ -971,9 +968,6 @@ fn apply_update_task_in_tx(
             date: due.date.clone(),
             datetime: due.datetime.clone(),
             timezone: due.timezone.clone(),
-            string: due.string.clone(),
-            lang: due.lang.clone(),
-            is_recurring: due.is_recurring,
         };
         doc.set_due(Some(&task_due), &now)?;
     } else if let Some(due) = &input.due_date {
@@ -990,13 +984,15 @@ fn apply_update_task_in_tx(
                     date: due.clone(),
                     datetime: None,
                     timezone: None,
-                    string: None,
-                    lang: None,
-                    is_recurring: false,
                 },
             };
             doc.set_due(Some(&updated), &now)?;
         }
+    }
+    if input.clear_recurrence {
+        doc.set_recurrence(None, &now)?;
+    } else if let Some(rec) = &input.recurrence {
+        doc.set_recurrence(Some(rec), &now)?;
     }
     if let Some(dl) = &input.deadline {
         if dl.date.trim().is_empty() {
@@ -1362,6 +1358,7 @@ fn minimal_task_view(id: String, workspace_id: String, title: String) -> TaskVie
         start_date: None,
         due_date: None,
         due: None,
+        recurrence: None,
         deadline: None,
         duration: None,
         completed_at: None,

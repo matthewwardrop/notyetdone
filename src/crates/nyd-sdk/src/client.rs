@@ -245,6 +245,11 @@ impl NydClient {
         } else if input.due_date.is_some() {
             doc.set_dates(None, input.due_date.as_deref(), None, &now)?;
         }
+        if let Some(rec_json) = &input.recurrence {
+            let rule = nyd_core::RecurrenceRule::from_json(rec_json)
+                .map_err(|e| SdkError::InvalidInput(format!("invalid recurrence JSON: {e}")))?;
+            doc.set_recurrence(Some(&rule), &now)?;
+        }
         if let Some(dl_view) = &input.deadline {
             doc.set_deadline(Some(&deadline_from_view(dl_view)), &now)?;
         }
@@ -366,6 +371,13 @@ impl NydClient {
                 current.deadline_date(),
                 &now,
             )?;
+        }
+        if input.clear_recurrence {
+            doc.set_recurrence(None, &now)?;
+        } else if let Some(rec_json) = &input.recurrence {
+            let rule = nyd_core::RecurrenceRule::from_json(rec_json)
+                .map_err(|e| SdkError::InvalidInput(format!("invalid recurrence JSON: {e}")))?;
+            doc.set_recurrence(Some(&rule), &now)?;
         }
         if let Some(dl_view) = &input.deadline {
             doc.set_deadline(Some(&deadline_from_view(dl_view)), &now)?;

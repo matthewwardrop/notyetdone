@@ -127,10 +127,8 @@ export function attachMethods(NydApiClient) {
                 date
                 datetime
                 timezone
-                string
-                lang
-                isRecurring
               }
+              recurrence
               deadline {
                 date
                 lang
@@ -177,10 +175,8 @@ export function attachMethods(NydApiClient) {
               date
               datetime
               timezone
-              string
-              lang
-              isRecurring
             }
+            recurrence
             deadline {
               date
               lang
@@ -239,10 +235,8 @@ export function attachMethods(NydApiClient) {
                 date
                 datetime
                 timezone
-                string
-                lang
-                isRecurring
               }
+              recurrence
               deadline {
                 date
                 lang

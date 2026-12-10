@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatRecurrenceRule } from '../recurrence';
 import {
   TodayCalendarIcon,
   CompletedIcon,
@@ -556,22 +557,22 @@ export function TaskDetailPanel({
                   style={{
                     cursor: canEditWorkspace ? 'pointer' : 'default',
                     textAlign: 'left',
-                    fontWeight: editingTask.due?.isRecurring ? 600 : 400,
-                    color: editingTask.due?.isRecurring ? 'var(--primary-color)' : 'var(--text-muted)',
+                    fontWeight: editingTask.recurrence ? 600 : 400,
+                    color: editingTask.recurrence ? 'var(--primary-color)' : 'var(--text-muted)',
                   }}
                   title={canEditWorkspace ? "Click to configure repeat schedule" : undefined}
                   onClick={canEditWorkspace ? () => setCustomRecurrenceTask(editingTask) : undefined}
                 >
-                  {editingTask.due?.isRecurring
-                    ? (editingTask.due.string || 'Recurring')
+                  {editingTask.recurrence
+                    ? formatRecurrenceRule(editingTask.recurrence) || 'Recurring'
                     : 'Does not repeat'}
                 </button>
-                {canEditWorkspace && editingTask.due?.isRecurring && (
+                {canEditWorkspace && editingTask.recurrence && (
                   <button
                     type="button"
                     className="chip-clear-btn"
                     title="Remove recurrence"
-                    onClick={() => handleSaveCustomRecurrence(editingTask.id, '')}
+                    onClick={() => handleSaveCustomRecurrence(editingTask.id, null)}
                   >
                     ×
                   </button>

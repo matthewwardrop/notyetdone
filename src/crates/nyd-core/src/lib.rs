@@ -147,9 +147,6 @@ mod tests {
                     date: "2026-11-10".into(),
                     datetime: Some("2026-11-10T14:00:00Z".into()),
                     timezone: Some("America/New_York".into()),
-                    string: Some("tomorrow at 9am".into()),
-                    lang: Some("en".into()),
-                    is_recurring: false,
                 }),
                 "2026-11-09T12:01:00Z",
             )
@@ -204,9 +201,6 @@ mod tests {
                 date: "2026-11-10".into(),
                 datetime: Some("2026-11-10T14:00:00Z".into()),
                 timezone: Some("America/New_York".into()),
-                string: Some("tomorrow at 9am".into()),
-                lang: Some("en".into()),
-                is_recurring: false,
             })
         );
         assert_eq!(
@@ -487,10 +481,12 @@ mod tests {
                 date: "2026-11-10".into(),
                 datetime: Some("2026-11-10T09:00:00Z".into()),
                 timezone: Some("America/New_York".into()),
-                string: Some("every day".into()),
-                lang: Some("en".into()),
-                is_recurring: true,
             }),
+            "2026-11-10T08:00:00Z",
+        )
+        .unwrap();
+        doc.set_recurrence(
+            Some(&RecurrenceRule::parse("every day").unwrap()),
             "2026-11-10T08:00:00Z",
         )
         .unwrap();
@@ -501,7 +497,6 @@ mod tests {
             TaskCompletionResult::Rescheduled { next_due, .. } => {
                 assert_eq!(next_due.date, "2026-11-11");
                 assert_eq!(next_due.datetime, Some("2026-11-11T09:00:00Z".into()));
-                assert!(next_due.is_recurring);
             }
             TaskCompletionResult::Completed => panic!("Expected task to be rescheduled!"),
         }
@@ -510,6 +505,7 @@ mod tests {
         assert!(!st1.is_completed);
         assert_eq!(st1.status, TaskStatus::Todo);
         assert_eq!(st1.due.as_ref().unwrap().date, "2026-11-11");
+        assert!(st1.recurrence.is_some());
         assert!(st1.recurrence_id.is_some());
         let rec_id = st1.recurrence_id.unwrap();
 
@@ -551,10 +547,12 @@ mod tests {
                 date: "2026-11-10".into(),
                 datetime: None,
                 timezone: None,
-                string: Some("every week".into()),
-                lang: Some("en".into()),
-                is_recurring: true,
             }),
+            "2026-11-10T08:00:00Z",
+        )
+        .unwrap();
+        doc.set_recurrence(
+            Some(&RecurrenceRule::parse("every week").unwrap()),
             "2026-11-10T08:00:00Z",
         )
         .unwrap();

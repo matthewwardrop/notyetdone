@@ -89,10 +89,8 @@ export function attachMethods(NydApiClient) {
               date
               datetime
               timezone
-              string
-              lang
-              isRecurring
             }
+            recurrence
             deadline {
               date
               lang
@@ -120,8 +118,8 @@ export function attachMethods(NydApiClient) {
     if (input.dueDate !== undefined) gqlInput.dueDate = input.dueDate;
     if (input.dueDatetime !== undefined) gqlInput.dueDatetime = input.dueDatetime;
     if (input.dueTimezone !== undefined) gqlInput.dueTimezone = input.dueTimezone;
-    if (input.dueString !== undefined) gqlInput.dueString = input.dueString;
-    if (input.isRecurring !== undefined) gqlInput.isRecurring = input.isRecurring;
+    if (input.recurrence !== undefined) gqlInput.recurrence = input.recurrence;
+    if (input.clearRecurrence !== undefined) gqlInput.clearRecurrence = Boolean(input.clearRecurrence);
     if (input.deadline !== undefined) gqlInput.deadline = input.deadline;
     if (input.assigneeId !== undefined) gqlInput.assigneeId = input.assigneeId;
     if (input.addLabels !== undefined) gqlInput.addLabels = input.addLabels;

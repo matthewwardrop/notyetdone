@@ -645,6 +645,7 @@ pub fn upsert_task_index(conn: &mut DbConn, t: &TaskIndexRow) -> Result<(), Serv
                 task_index::start_date.eq(&t.start_date),
                 task_index::due_date.eq(&t.due_date),
                 task_index::due_json.eq(&t.due_json),
+                task_index::recurrence_json.eq(&t.recurrence_json),
                 task_index::deadline_json.eq(&t.deadline_json),
                 task_index::duration_json.eq(&t.duration_json),
                 task_index::completed_at.eq(&t.completed_at),

@@ -107,6 +107,7 @@ pub struct TaskIndexRow {
     pub start_date: Option<String>,
     pub due_date: Option<String>,
     pub due_json: Option<String>,
+    pub recurrence_json: Option<String>,
     pub deadline_json: Option<String>,
     pub duration_json: Option<String>,
     pub completed_at: Option<String>,

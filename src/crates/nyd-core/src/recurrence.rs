@@ -1,33 +1,219 @@
 use chrono::{Datelike, Duration, Months, NaiveDate, NaiveDateTime, Weekday};
+use serde::{Deserialize, Serialize};
 use crate::document::TaskDue;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+fn default_interval() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum RecurrenceFrequency {
-    Daily { interval: u32 },
+    Daily {
+        #[serde(default = "default_interval")]
+        interval: u32,
+    },
     Weekdays, // Mon-Fri
     Weekends, // Sat, Sun
     Weekly {
+        #[serde(default = "default_interval")]
         interval: u32,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         days_of_week: Vec<Weekday>,
     },
-    Monthly { interval: u32 },
-    MonthlyDay { interval: u32, day: u32 },
-    MonthlyLastDay { interval: u32 },
-    MonthlyNthWeekday { interval: u32, nth: i8, weekday: Weekday },
-    Yearly { interval: u32 },
+    Monthly {
+        #[serde(default = "default_interval")]
+        interval: u32,
+    },
+    MonthlyDay {
+        #[serde(default = "default_interval")]
+        interval: u32,
+        day: u32,
+    },
+    MonthlyLastDay {
+        #[serde(default = "default_interval")]
+        interval: u32,
+    },
+    MonthlyNthWeekday {
+        #[serde(default = "default_interval")]
+        interval: u32,
+        nth: i8,
+        weekday: Weekday,
+    },
+    Yearly {
+        #[serde(default = "default_interval")]
+        interval: u32,
+    },
+    YearlyMonthDay {
+        #[serde(default = "default_interval")]
+        interval: u32,
+        month: u32,
+        day: u32,
+    },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecurrenceRule {
+    #[serde(flatten)]
     pub frequency: RecurrenceFrequency,
     /// If true (`every! ...`), advance relative to completion date.
     /// If false (`every ...`), advance strictly from original due date.
+    #[serde(default)]
     pub is_relative: bool,
     /// Optional cutoff date (`until YYYY-MM-DD` or `ending YYYY-MM-DD`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<NaiveDate>,
 }
 
 impl RecurrenceRule {
+    pub fn from_json(json_str: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(json_str)
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// Formats the recurrence rule as a human-readable string (also compatible with Todoist).
+    pub fn to_display_string(&self) -> String {
+        let prefix = if self.is_relative { "every!" } else { "every" };
+        let base = match &self.frequency {
+            RecurrenceFrequency::Daily { interval } => {
+                if *interval == 1 {
+                    format!("{prefix} day")
+                } else {
+                    format!("{prefix} {interval} days")
+                }
+            }
+            RecurrenceFrequency::Weekdays => format!("{prefix} weekday"),
+            RecurrenceFrequency::Weekends => format!("{prefix} weekend"),
+            RecurrenceFrequency::Weekly {
+                interval,
+                days_of_week,
+            } => {
+                let unit = if *interval == 1 {
+                    prefix.to_string()
+                } else {
+                    format!("{prefix} {interval} weeks")
+                };
+                if days_of_week.is_empty() {
+                    if *interval == 1 {
+                        format!("{prefix} week")
+                    } else {
+                        unit
+                    }
+                } else {
+                    let days: Vec<&'static str> = days_of_week
+                        .iter()
+                        .map(|d| match d {
+                            Weekday::Mon => "Mon",
+                            Weekday::Tue => "Tue",
+                            Weekday::Wed => "Wed",
+                            Weekday::Thu => "Thu",
+                            Weekday::Fri => "Fri",
+                            Weekday::Sat => "Sat",
+                            Weekday::Sun => "Sun",
+                        })
+                        .collect();
+                    if *interval == 1 {
+                        format!("{prefix} {}", days.join(", "))
+                    } else {
+                        format!("{prefix} {interval} weeks on {}", days.join(", "))
+                    }
+                }
+            }
+            RecurrenceFrequency::Monthly { interval } => {
+                if *interval == 1 {
+                    format!("{prefix} month")
+                } else {
+                    format!("{prefix} {interval} months")
+                }
+            }
+            RecurrenceFrequency::MonthlyDay { interval, day } => {
+                let suffix = ordinal_suffix(*day);
+                if *interval == 1 {
+                    format!("{prefix} {day}{suffix}")
+                } else {
+                    format!("{prefix} {interval} months on the {day}{suffix}")
+                }
+            }
+            RecurrenceFrequency::MonthlyLastDay { interval } => {
+                if *interval == 1 {
+                    format!("{prefix} last day")
+                } else {
+                    format!("{prefix} {interval} months on the last day")
+                }
+            }
+            RecurrenceFrequency::MonthlyNthWeekday {
+                interval,
+                nth,
+                weekday,
+            } => {
+                let nth_str = match nth {
+                    1 => "1st",
+                    2 => "2nd",
+                    3 => "3rd",
+                    4 => "4th",
+                    _ => "last",
+                };
+                let wd_str = match weekday {
+                    Weekday::Mon => "Monday",
+                    Weekday::Tue => "Tuesday",
+                    Weekday::Wed => "Wednesday",
+                    Weekday::Thu => "Thursday",
+                    Weekday::Fri => "Friday",
+                    Weekday::Sat => "Saturday",
+                    Weekday::Sun => "Sunday",
+                };
+                if *interval == 1 {
+                    format!("{prefix} {nth_str} {wd_str}")
+                } else {
+                    format!("{prefix} {interval} months on the {nth_str} {wd_str}")
+                }
+            }
+            RecurrenceFrequency::Yearly { interval } => {
+                if *interval == 1 {
+                    format!("{prefix} year")
+                } else {
+                    format!("{prefix} {interval} years")
+                }
+            }
+            RecurrenceFrequency::YearlyMonthDay {
+                interval,
+                month,
+                day,
+            } => {
+                let m_str = match month {
+                    1 => "Jan",
+                    2 => "Feb",
+                    3 => "Mar",
+                    4 => "Apr",
+                    5 => "May",
+                    6 => "Jun",
+                    7 => "Jul",
+                    8 => "Aug",
+                    9 => "Sep",
+                    10 => "Oct",
+                    11 => "Nov",
+                    12 => "Dec",
+                    _ => "Jan",
+                };
+                let suffix = ordinal_suffix(*day);
+                if *interval == 1 {
+                    format!("{prefix} {day}{suffix} {m_str}")
+                } else {
+                    format!("{prefix} {interval} years on {day}{suffix} {m_str}")
+                }
+            }
+        };
+
+        if let Some(until) = self.until {
+            format!("{base} until {}", until.format("%Y-%m-%d"))
+        } else {
+            base
+        }
+    }
+
     /// Parses natural-language recurrence syntax or iCalendar RRULE format.
     pub fn parse(s: &str) -> Option<Self> {
         let trimmed = s.trim();
@@ -149,6 +335,18 @@ impl RecurrenceRule {
             RecurrenceFrequency::Yearly { interval } => {
                 let target_year = from.year() + (interval * count) as i32;
                 clamp_to_month_end(target_year, from.month(), from.day())
+            }
+            RecurrenceFrequency::YearlyMonthDay { interval, month, day } => {
+                let mut candidate = clamp_to_month_end(from.year(), *month, *day);
+                if candidate <= from {
+                    let target_year = from.year() + (*interval) as i32;
+                    candidate = clamp_to_month_end(target_year, *month, *day);
+                }
+                for _ in 1..count {
+                    let target_year = candidate.year() + (*interval) as i32;
+                    candidate = clamp_to_month_end(target_year, *month, *day);
+                }
+                candidate
             }
         }
     }
@@ -352,6 +550,20 @@ fn parse_natural_language(input: &str) -> Option<RecurrenceRule> {
             until,
         });
     }
+    if rest_parts.len() > 1 && (rest_parts[0] == "year" || rest_parts[0] == "years") {
+        let remaining = rest_parts[1..].join(" ");
+        if let Some((month, day)) = parse_yearly_month_day(&remaining) {
+            return Some(RecurrenceRule {
+                frequency: RecurrenceFrequency::YearlyMonthDay {
+                    interval: 1,
+                    month,
+                    day,
+                },
+                is_relative,
+                until,
+            });
+        }
+    }
 
     // Numbered patterns: "every 2 days", "every! 3 weeks", "every 6 months"
     if let Ok(num) = rest_parts[0].parse::<u32>() {
@@ -413,6 +625,22 @@ fn parse_natural_language(input: &str) -> Option<RecurrenceRule> {
             });
         }
         if unit.starts_with("year") {
+            let remaining = if rest_parts.len() > 2 {
+                rest_parts[2..].join(" ")
+            } else {
+                String::new()
+            };
+            if let Some((month, day)) = parse_yearly_month_day(&remaining) {
+                return Some(RecurrenceRule {
+                    frequency: RecurrenceFrequency::YearlyMonthDay {
+                        interval: num,
+                        month,
+                        day,
+                    },
+                    is_relative,
+                    until,
+                });
+            }
             return Some(RecurrenceRule {
                 frequency: RecurrenceFrequency::Yearly { interval: num },
                 is_relative,
@@ -425,6 +653,19 @@ fn parse_natural_language(input: &str) -> Option<RecurrenceRule> {
     if let Some((nth, wd)) = parse_ordinal_weekday(&joined_rest) {
         return Some(RecurrenceRule {
             frequency: RecurrenceFrequency::MonthlyNthWeekday { interval: 1, nth, weekday: wd },
+            is_relative,
+            until,
+        });
+    }
+
+    // Yearly month + day patterns: "every April 1", "every 1st Apr", "every 1 Apr"
+    if let Some((month, day)) = parse_yearly_month_day(&joined_rest) {
+        return Some(RecurrenceRule {
+            frequency: RecurrenceFrequency::YearlyMonthDay {
+                interval: 1,
+                month,
+                day,
+            },
             is_relative,
             until,
         });
@@ -480,6 +721,60 @@ fn parse_ordinal_weekday(s: &str) -> Option<(i8, Weekday)> {
 
     let wd = parse_single_weekday(parts[1])?;
     Some((nth, wd))
+}
+
+fn parse_month_name(token: &str) -> Option<u32> {
+    let cleaned = token.trim_matches(|c: char| !c.is_ascii_alphabetic());
+    match cleaned {
+        "jan" | "january" => Some(1),
+        "feb" | "february" => Some(2),
+        "mar" | "march" => Some(3),
+        "apr" | "april" => Some(4),
+        "may" => Some(5),
+        "jun" | "june" => Some(6),
+        "jul" | "july" => Some(7),
+        "aug" | "august" => Some(8),
+        "sep" | "sept" | "september" => Some(9),
+        "oct" | "october" => Some(10),
+        "nov" | "november" => Some(11),
+        "dec" | "december" => Some(12),
+        _ => None,
+    }
+}
+
+fn parse_day_number(token: &str) -> Option<u32> {
+    let trimmed = token.trim();
+    let num_str: String = trimmed.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if num_str.is_empty() {
+        return None;
+    }
+    let rest = &trimmed[num_str.len()..];
+    if !rest.is_empty() && !matches!(rest, "st" | "nd" | "rd" | "th" | ",") {
+        return None;
+    }
+    let n = num_str.parse::<u32>().ok()?;
+    if (1..=31).contains(&n) {
+        Some(n)
+    } else {
+        None
+    }
+}
+
+fn parse_yearly_month_day(s: &str) -> Option<(u32, u32)> {
+    let parts: Vec<&str> = s
+        .split_whitespace()
+        .filter(|t| !matches!(*t, "on" | "the" | "of"))
+        .collect();
+    if parts.len() != 2 {
+        return None;
+    }
+    if let (Some(month), Some(day)) = (parse_month_name(parts[0]), parse_day_number(parts[1])) {
+        return Some((month, day));
+    }
+    if let (Some(day), Some(month)) = (parse_day_number(parts[0]), parse_month_name(parts[1])) {
+        return Some((month, day));
+    }
+    None
 }
 
 fn parse_day_of_month(s: &str) -> Option<u32> {
@@ -608,25 +903,28 @@ pub fn parse_date_string(date_str: &str) -> Option<NaiveDate> {
     None
 }
 
-/// Calculates the next occurrence `TaskDue` for a recurring task.
-/// Returns `None` if the task is not recurring, has no parseable due date, or has passed its `until` cutoff date.
-pub fn calculate_next_occurrence(due: &TaskDue, completed_at_iso: &str) -> Option<TaskDue> {
-    if !due.is_recurring {
-        return None;
+fn ordinal_suffix(day: u32) -> &'static str {
+    if (11..=13).contains(&(day % 100)) {
+        "th"
+    } else {
+        match day % 10 {
+            1 => "st",
+            2 => "nd",
+            3 => "rd",
+            _ => "th",
+        }
     }
+}
 
+/// Calculates the next occurrence `TaskDue` for a recurring task.
+/// Returns `None` if the task has no parseable due date or has passed its `until` cutoff date.
+pub fn calculate_next_occurrence(
+    due: &TaskDue,
+    rule: &RecurrenceRule,
+    completed_at_iso: &str,
+) -> Option<TaskDue> {
     let original_date = parse_date_string(&due.date)?;
     let completed_date = parse_date_string(completed_at_iso).unwrap_or(original_date);
-
-    let rule = due
-        .string
-        .as_deref()
-        .and_then(RecurrenceRule::parse)
-        .unwrap_or(RecurrenceRule {
-            frequency: RecurrenceFrequency::Daily { interval: 1 },
-            is_relative: false,
-            until: None,
-        });
 
     let next_date = rule.next_date(original_date, completed_date);
 
@@ -659,9 +957,6 @@ pub fn calculate_next_occurrence(due: &TaskDue, completed_at_iso: &str) -> Optio
         date: next_due_date,
         datetime: next_datetime_str,
         timezone: due.timezone.clone(),
-        string: due.string.clone(),
-        lang: due.lang.clone(),
-        is_recurring: true,
     })
 }
 
@@ -814,25 +1109,23 @@ mod tests {
             date: "2026-11-10".into(),
             datetime: None,
             timezone: None,
-            string: Some("every day until 2026-11-12".into()),
-            lang: Some("en".into()),
-            is_recurring: true,
         };
+        let rule = RecurrenceRule::parse("every day until 2026-11-12").unwrap();
 
         // Completed Nov 10 -> next is Nov 11 (before Nov 12 cutoff)
-        let next1 = calculate_next_occurrence(&due, "2026-11-10").unwrap();
+        let next1 = calculate_next_occurrence(&due, &rule, "2026-11-10").unwrap();
         assert_eq!(next1.date, "2026-11-11");
 
         // Completed Nov 11 -> next is Nov 12 (at cutoff)
         let mut due2 = due.clone();
         due2.date = "2026-11-11".into();
-        let next2 = calculate_next_occurrence(&due2, "2026-11-11").unwrap();
+        let next2 = calculate_next_occurrence(&due2, &rule, "2026-11-11").unwrap();
         assert_eq!(next2.date, "2026-11-12");
 
         // Completed Nov 12 -> next would be Nov 13, which is > 2026-11-12 -> None!
         let mut due3 = due.clone();
         due3.date = "2026-11-12".into();
-        assert!(calculate_next_occurrence(&due3, "2026-11-12").is_none());
+        assert!(calculate_next_occurrence(&due3, &rule, "2026-11-12").is_none());
     }
 
     #[test]
@@ -841,15 +1134,12 @@ mod tests {
             date: "2026-11-10".into(),
             datetime: Some("2026-11-10T14:30:00Z".into()),
             timezone: Some("America/Los_Angeles".into()),
-            string: Some("every! 2 weeks".into()),
-            lang: Some("en".into()),
-            is_recurring: true,
         };
+        let rule = RecurrenceRule::parse("every! 2 weeks").unwrap();
 
-        let next = calculate_next_occurrence(&due, "2026-11-10T15:00:00Z").unwrap();
+        let next = calculate_next_occurrence(&due, &rule, "2026-11-10T15:00:00Z").unwrap();
         assert_eq!(next.date, "2026-11-24");
         assert_eq!(next.datetime, Some("2026-11-24T14:30:00Z".into()));
-        assert!(next.is_recurring);
     }
 
     #[test]
@@ -859,6 +1149,40 @@ mod tests {
         assert_eq!(
             rrule.next_date(orig, orig),
             NaiveDate::from_ymd_opt(2026, 11, 15).unwrap()
+        );
+    }
+
+    #[test]
+    fn test_yearly_month_day_patterns() {
+        let apr1_2027 = NaiveDate::from_ymd_opt(2027, 4, 1).unwrap();
+        let dec9_2026 = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+
+        for pattern in [
+            "every 1st Apr",
+            "every 1 Apr",
+            "every April 1",
+            "every April 1st",
+            "every 1st of April",
+            "every year on Apr 1",
+        ] {
+            let rule = RecurrenceRule::parse(pattern).unwrap();
+            assert_eq!(
+                rule.next_date(apr1_2027, dec9_2026),
+                NaiveDate::from_ymd_opt(2028, 4, 1).unwrap(),
+                "failed for pattern: {pattern}"
+            );
+        }
+
+        let two_year = RecurrenceRule::parse("every 2 years on Apr 1").unwrap();
+        assert_eq!(
+            two_year.next_date(apr1_2027, dec9_2026),
+            NaiveDate::from_ymd_opt(2029, 4, 1).unwrap()
+        );
+
+        let relative = RecurrenceRule::parse("every! Apr 1").unwrap();
+        assert_eq!(
+            relative.next_date(apr1_2027, dec9_2026),
+            NaiveDate::from_ymd_opt(2027, 4, 1).unwrap()
         );
     }
 }

@@ -62,6 +62,7 @@ struct UiTaskDto {
     start_date: Option<String>,
     due_date: Option<String>,
     due: Option<UiTaskDueDto>,
+    recurrence: Option<serde_json::Value>,
     deadline: Option<String>,
     completed_at: Option<String>,
     tags: Vec<String>,
@@ -79,9 +80,6 @@ struct UiTaskDueDto {
     date: String,
     datetime: Option<String>,
     timezone: Option<String>,
-    string: Option<String>,
-    lang: Option<String>,
-    is_recurring: bool,
 }
 
 #[derive(Serialize)]
@@ -136,10 +134,8 @@ fn map_task_to_ui(t: TaskView) -> UiTaskDto {
             date: d.date,
             datetime: d.datetime,
             timezone: d.timezone,
-            string: d.string,
-            lang: d.lang,
-            is_recurring: d.is_recurring,
         }),
+        recurrence: t.recurrence.and_then(|s| serde_json::from_str(&s).ok()),
         deadline: t.deadline.map(|dl| dl.date),
         completed_at: t.completed_at,
         tags: t.tags,
@@ -308,10 +304,8 @@ async fn api_create_task(
             date: d,
             datetime: None,
             timezone: None,
-            string: None,
-            lang: None,
-            is_recurring: false,
         }),
+        recurrence: None,
         deadline: body
             .deadline
             .filter(|s| !s.trim().is_empty())
@@ -339,8 +333,8 @@ struct PatchTaskBody {
     due_date: Option<String>,
     due_datetime: Option<String>,
     due_timezone: Option<String>,
-    due_string: Option<String>,
-    is_recurring: Option<bool>,
+    recurrence: Option<serde_json::Value>,
+    clear_recurrence: Option<bool>,
     deadline: Option<String>,
     project_id: Option<String>,
     clear_project: Option<bool>,
@@ -362,17 +356,6 @@ async fn api_patch_task(
                 .get_task(state.workspace_id.clone(), task_id.clone())
                 .ok();
             let base_due = existing.and_then(|t| t.due);
-            let is_recurring = body
-                .is_recurring
-                .unwrap_or_else(|| base_due.as_ref().map(|d| d.is_recurring).unwrap_or(false));
-            let string = if is_recurring {
-                body.due_string
-                    .clone()
-                    .filter(|s| !s.trim().is_empty())
-                    .or_else(|| base_due.as_ref().and_then(|d| d.string.clone()))
-            } else {
-                None
-            };
             let datetime = match &body.due_datetime {
                 Some(dt) if dt.trim().is_empty() => None,
                 Some(dt) => Some(dt.trim().to_string()),
@@ -387,32 +370,14 @@ async fn api_patch_task(
                 date: due_d.clone(),
                 datetime,
                 timezone,
-                string,
-                lang: Some("en".into()),
-                is_recurring,
             })
         }
-    } else if body.due_string.is_some()
-        || body.is_recurring.is_some()
-        || body.due_datetime.is_some()
-        || body.due_timezone.is_some()
-    {
+    } else if body.due_datetime.is_some() || body.due_timezone.is_some() {
         let existing = state
             .client
             .get_task(state.workspace_id.clone(), task_id.clone())
             .ok();
         let base_due = existing.and_then(|t| t.due);
-        let is_recurring = body
-            .is_recurring
-            .unwrap_or_else(|| base_due.as_ref().map(|d| d.is_recurring).unwrap_or(false));
-        let string = if is_recurring {
-            body.due_string
-                .clone()
-                .filter(|s| !s.trim().is_empty())
-                .or_else(|| base_due.as_ref().and_then(|d| d.string.clone()))
-        } else {
-            None
-        };
         let date = base_due
             .as_ref()
             .map(|d| d.date.clone())
@@ -431,9 +396,6 @@ async fn api_patch_task(
             date,
             datetime,
             timezone,
-            string,
-            lang: Some("en".into()),
-            is_recurring,
         })
     } else {
         None
@@ -458,6 +420,8 @@ async fn api_patch_task(
         sort_key: body.sort_key,
         due_date: body.due_date,
         due: due_view,
+        recurrence: body.recurrence.map(|v| v.to_string()),
+        clear_recurrence: body.clear_recurrence.unwrap_or(false),
         deadline: body
             .deadline
             .map(|d| TaskDeadlineView { date: d, lang: None }),

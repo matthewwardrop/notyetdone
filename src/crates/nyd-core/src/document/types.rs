@@ -105,12 +105,6 @@ pub struct TaskDue {
     pub datetime: Option<String>,
     /// User's IANA timezone string if a specific time is attached.
     pub timezone: Option<String>,
-    /// Human-readable string used to parse the due date (e.g., `"every Monday"`, `"tomorrow"`).
-    pub string: Option<String>,
-    /// Two-letter language code for parsing `string` (e.g., `"en"`).
-    pub lang: Option<String>,
-    /// Whether the task repeats on completion.
-    pub is_recurring: bool,
 }
 
 /// Result of completing a task.

@@ -71,6 +71,7 @@ const MIGRATION_V1_BASE: &str = "
         start_date TEXT,
         due_date TEXT,
         due_json TEXT,
+        recurrence_json TEXT,
         deadline_json TEXT,
         duration_json TEXT,
         completed_at TEXT,
@@ -181,6 +182,7 @@ pub(crate) fn init_sqlite_schema(conn: &Connection) -> Result<(), rusqlite::Erro
                 ("start_date", "TEXT"),
                 ("due_date", "TEXT"),
                 ("due_json", "TEXT"),
+                ("recurrence_json", "TEXT"),
                 ("deadline_json", "TEXT"),
                 ("duration_json", "TEXT"),
                 ("completed_at", "TEXT"),
@@ -410,6 +412,7 @@ pub(crate) fn project_single_task(conn: &Connection, doc: &TaskDocument) -> Resu
         .due
         .as_ref()
         .map(|d| serde_json::to_string(&due_to_view(d)).unwrap());
+    let recurrence_json = st.recurrence.as_ref().map(|r| r.to_json());
     let deadline_json = st
         .deadline
         .as_ref()
@@ -427,14 +430,14 @@ pub(crate) fn project_single_task(conn: &Connection, doc: &TaskDocument) -> Resu
             id, workspace_id, project_id, section_id, parent_task_id, title, description,
             status, is_completed, priority, sort_key, day_order, is_collapsed,
             creator_id, assignee_id, assigner_id, completed_by_id,
-            start_date, due_date, due_json, deadline_json, duration_json,
+            start_date, due_date, due_json, recurrence_json, deadline_json, duration_json,
             completed_at, url, foreign_sync_ids_json, created_at, updated_at, deleted
          ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7,
             ?8, ?9, ?10, ?11, ?12, ?13,
             ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?21, ?22,
-            ?23, ?24, ?25, ?26, ?27, ?28
+            ?18, ?19, ?20, ?21, ?22, ?23,
+            ?24, ?25, ?26, ?27, ?28, ?29
          )
          ON CONFLICT(id) DO UPDATE SET
             project_id = excluded.project_id,
@@ -455,6 +458,7 @@ pub(crate) fn project_single_task(conn: &Connection, doc: &TaskDocument) -> Resu
             start_date = excluded.start_date,
             due_date = excluded.due_date,
             due_json = excluded.due_json,
+            recurrence_json = excluded.recurrence_json,
             deadline_json = excluded.deadline_json,
             duration_json = excluded.duration_json,
             completed_at = excluded.completed_at,
@@ -484,6 +488,7 @@ pub(crate) fn project_single_task(conn: &Connection, doc: &TaskDocument) -> Resu
             st.start_date,
             due_date,
             due_json,
+            recurrence_json,
             deadline_json,
             duration_json,
             st.completed_at,
@@ -634,15 +639,16 @@ pub(crate) fn load_task_view(conn: &Connection, id: Uuid) -> Result<TaskView, Sd
         "SELECT id, workspace_id, project_id, section_id, parent_task_id, title, description,
                 status, is_completed, priority, sort_key, day_order, is_collapsed,
                 creator_id, assignee_id, assigner_id, completed_by_id,
-                start_date, due_date, due_json, deadline_json, duration_json,
+                start_date, due_date, due_json, recurrence_json, deadline_json, duration_json,
                 completed_at, url, foreign_sync_ids_json, created_at, updated_at, deleted
          FROM task_index WHERE id = ?1",
         params![id.to_string()],
         |row| {
             let due_json: Option<String> = row.get(19)?;
-            let deadline_json: Option<String> = row.get(20)?;
-            let duration_json: Option<String> = row.get(21)?;
-            let fids_json: String = row.get(24)?;
+            let recurrence_json: Option<String> = row.get(20)?;
+            let deadline_json: Option<String> = row.get(21)?;
+            let duration_json: Option<String> = row.get(22)?;
+            let fids_json: String = row.get(25)?;
             let foreign_sync_ids = serde_json::from_str(&fids_json).unwrap_or_default();
 
             Ok(TaskView {
@@ -666,17 +672,18 @@ pub(crate) fn load_task_view(conn: &Connection, id: Uuid) -> Result<TaskView, Sd
                 start_date: row.get(17)?,
                 due_date: row.get(18)?,
                 due: due_json.and_then(|s| serde_json::from_str(&s).ok()),
+                recurrence: recurrence_json,
                 deadline: deadline_json.and_then(|s| serde_json::from_str(&s).ok()),
                 duration: duration_json.and_then(|s| serde_json::from_str(&s).ok()),
-                completed_at: row.get(22)?,
+                completed_at: row.get(23)?,
                 tags,
                 labels,
                 assignees,
                 foreign_sync_ids,
-                url: row.get(23)?,
-                created_at: row.get(25)?,
-                updated_at: row.get(26)?,
-                deleted: row.get::<_, i32>(27)? != 0,
+                url: row.get(24)?,
+                created_at: row.get(26)?,
+                updated_at: row.get(27)?,
+                deleted: row.get::<_, i32>(28)? != 0,
             })
         },
     )
@@ -689,9 +696,6 @@ pub(crate) fn due_from_view(v: &TaskDueView) -> TaskDue {
         date: v.date.clone(),
         datetime: v.datetime.clone(),
         timezone: v.timezone.clone(),
-        string: v.string.clone(),
-        lang: v.lang.clone(),
-        is_recurring: v.is_recurring,
     }
 }
 
@@ -700,9 +704,6 @@ pub(crate) fn due_to_view(d: &TaskDue) -> TaskDueView {
         date: d.date.clone(),
         datetime: d.datetime.clone(),
         timezone: d.timezone.clone(),
-        string: d.string.clone(),
-        lang: d.lang.clone(),
-        is_recurring: d.is_recurring,
     }
 }
 

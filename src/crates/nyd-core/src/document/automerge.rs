@@ -33,16 +33,10 @@ pub(super) fn read_task_due(doc: &AutoCommit) -> Result<Option<TaskDue>, CoreErr
             };
             let datetime = get_string(doc, &due_id, "datetime")?;
             let timezone = get_string(doc, &due_id, "timezone")?;
-            let string = get_string(doc, &due_id, "string")?;
-            let lang = get_string(doc, &due_id, "lang")?;
-            let is_recurring = get_bool(doc, &due_id, "is_recurring")?.unwrap_or(false);
             Ok(Some(TaskDue {
                 date,
                 datetime,
                 timezone,
-                string,
-                lang,
-                is_recurring,
             }))
         }
         Some((Value::Scalar(s), _)) => match s.as_ref() {
@@ -50,9 +44,6 @@ pub(super) fn read_task_due(doc: &AutoCommit) -> Result<Option<TaskDue>, CoreErr
                 date: date_str.to_string(),
                 datetime: None,
                 timezone: None,
-                string: None,
-                lang: None,
-                is_recurring: false,
             })),
             _ => Ok(None),
         },
@@ -63,15 +54,23 @@ pub(super) fn read_task_due(doc: &AutoCommit) -> Result<Option<TaskDue>, CoreErr
                     date: legacy_date,
                     datetime: None,
                     timezone: None,
-                    string: None,
-                    lang: None,
-                    is_recurring: false,
                 }))
             } else {
                 Ok(None)
             }
         }
     }
+}
+
+pub(super) fn read_task_recurrence(
+    doc: &AutoCommit,
+) -> Result<Option<crate::recurrence::RecurrenceRule>, CoreError> {
+    let Some(json_str) = get_string(doc, &ROOT, "recurrence")? else {
+        return Ok(None);
+    };
+    let rule = crate::recurrence::RecurrenceRule::from_json(&json_str)
+        .map_err(|e| CoreError::SchemaError(format!("invalid recurrence JSON: {e}")))?;
+    Ok(Some(rule))
 }
 
 pub(super) fn read_task_deadline(doc: &AutoCommit) -> Result<Option<TaskDeadline>, CoreError> {

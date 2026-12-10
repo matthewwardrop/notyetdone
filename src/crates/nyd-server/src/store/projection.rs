@@ -123,12 +123,10 @@ pub fn project_server_task(
             date: d.date.clone(),
             datetime: d.datetime.clone(),
             timezone: d.timezone.clone(),
-            string: d.string.clone(),
-            lang: d.lang.clone(),
-            is_recurring: d.is_recurring,
         })
         .unwrap()
     });
+    let recurrence_json = st.recurrence.as_ref().map(|r| r.to_json());
     let deadline_json = st.deadline.as_ref().map(|dl| {
         serde_json::to_string(&TaskDeadlineView {
             date: dl.date.clone(),
@@ -168,6 +166,7 @@ pub fn project_server_task(
         start_date: st.start_date,
         due_date,
         due_json,
+        recurrence_json,
         deadline_json,
         duration_json,
         completed_at: st.completed_at,
@@ -215,6 +214,10 @@ pub fn task_view_from_row(
     assignees: Vec<String>,
 ) -> TaskView {
     let due = row.due_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
+    let recurrence = row
+        .recurrence_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok());
     let deadline = row.deadline_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
     let duration = row.duration_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
     let foreign_sync_ids =
@@ -241,6 +244,7 @@ pub fn task_view_from_row(
         start_date: row.start_date,
         due_date: row.due_date,
         due,
+        recurrence,
         deadline,
         duration,
         completed_at: row.completed_at,

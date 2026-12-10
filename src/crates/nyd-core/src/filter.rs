@@ -1183,7 +1183,7 @@ fn is_field_present(field: FieldKey, task: &TaskView) -> bool {
         FieldKey::Updated => !task.updated_at.is_empty(),
         FieldKey::CompletedAt => task.completed_at.is_some(),
         FieldKey::Duration => task.duration.is_some(),
-        FieldKey::Recurring => task.due.as_ref().map(|d| d.is_recurring).unwrap_or(false),
+        FieldKey::Recurring => task.recurrence.is_some(),
         FieldKey::Url => task.url.as_deref().map(|u| !u.is_empty()).unwrap_or(false),
         FieldKey::Deleted => task.deleted,
     }
@@ -1270,7 +1270,7 @@ fn match_field_value(
         FieldKey::Recurring => {
             let b = parse_bool_value(val)
                 .ok_or_else(|| FilterError::InvalidNumber(val.to_string(), "recurring".into()))?;
-            let is_rec = task.due.as_ref().map(|d| d.is_recurring).unwrap_or(false);
+            let is_rec = task.recurrence.is_some();
             Ok(is_rec == b)
         }
         FieldKey::Url => Ok(task
@@ -1481,6 +1481,7 @@ mod tests {
             start_date: None,
             due_date: None,
             due: None,
+            recurrence: None,
             deadline: None,
             duration: None,
             completed_at: None,
@@ -1579,9 +1580,6 @@ mod tests {
             date: "2026-12-08".into(),
             datetime: None,
             timezone: None,
-            string: None,
-            lang: None,
-            is_recurring: false,
         });
 
         let missing_due = parse_filter("!due").unwrap();
@@ -1733,9 +1731,6 @@ mod tests {
             date: "2026-10-26T09:00:00".into(),
             datetime: Some("2026-10-26T09:00:00".into()),
             timezone: Some("local".into()),
-            string: Some("26 Oct 9am".into()),
-            lang: None,
-            is_recurring: false,
         });
         assert!(evaluate_filter(&overdue_expr, &t_oct, &ctx_pst).unwrap());
 
@@ -1745,9 +1740,6 @@ mod tests {
             date: "2026-12-08".into(),
             datetime: Some("2026-12-08T09:00:00".into()),
             timezone: None,
-            string: None,
-            lang: None,
-            is_recurring: false,
         });
         assert!(evaluate_filter(&overdue_expr, &t_earlier_today, &ctx_pst).unwrap());
 
@@ -1757,9 +1749,6 @@ mod tests {
             date: "2026-12-08".into(),
             datetime: Some("2026-12-08T23:30:00".into()),
             timezone: None,
-            string: None,
-            lang: None,
-            is_recurring: false,
         });
         assert!(!evaluate_filter(&overdue_expr, &t_later_today, &ctx_pst).unwrap());
 
